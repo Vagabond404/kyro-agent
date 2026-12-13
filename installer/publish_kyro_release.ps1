@@ -74,17 +74,26 @@ if ($HasGh) {
         Accept = "application/vnd.github+json"
         "User-Agent" = "KYRO-Release-Script"
     }
-    $relBody = @{
-        tag_name = $Tag
-        name = $ReleaseTitle
-        body = $ReleaseNotes
-        draft = $false
-        prerelease = $false
-    } | ConvertTo-Json
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$NewRepo/releases" -Method Post -Headers $headers -Body $relBody
-    Write-Host "[OK] Release created: $($rel.html_url)" -ForegroundColor Green
+    $rel = $null
+    try {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$NewRepo/releases/tags/$Tag" -Method Get -Headers $headers
+        Write-Host "[INFO] Existing release $Tag found. Updating asset..." -ForegroundColor Yellow
+    } catch {
+        $relBody = @{
+            tag_name = $Tag
+            name = $ReleaseTitle
+            body = $ReleaseNotes
+            draft = $false
+            prerelease = $false
+        } | ConvertTo-Json
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$NewRepo/releases" -Method Post -Headers $headers -Body $relBody
+        Write-Host "[OK] Release created: $($rel.html_url)" -ForegroundColor Green
+    }
 
     if (Test-Path $ExePath) {
+        foreach ($asset in ($rel.assets | Where-Object { $_.name -eq "Kyro_Control.exe" })) {
+            Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$NewRepo/releases/assets/$($asset.id)" -Method Delete -Headers $headers | Out-Null
+        }
         Write-Host "Uploading Kyro_Control.exe..." -ForegroundColor Cyan
         $uploadUrl = ($rel.upload_url -replace '\{\?name,label\}', '') + "?name=Kyro_Control.exe"
         $upHeaders = @{
