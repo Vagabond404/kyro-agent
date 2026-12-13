@@ -493,7 +493,12 @@ def install_python_runtime(agent_dir: Optional[Path] = None) -> Tuple[bool, str]
 
 
 def _install_bot_dependencies(py_exe: str, agent_dir: Path) -> Tuple[bool, str]:
-    _set_task(True, "Installation des paquets du Bot Telegram...", 80, "python-telegram-bot, httpx, PyYAML...")
+    _set_task(True, "Vérification de pip...", 78, py_exe)
+    rc_pip, _, _ = _run_cmd_sync([py_exe, "-m", "pip", "--version"], cwd=agent_dir, timeout=15.0)
+    if rc_pip != 0:
+        _run_cmd_sync([py_exe, "-m", "ensurepip", "--upgrade"], cwd=agent_dir, timeout=60.0)
+
+    _set_task(True, "Installation des paquets du Bot Telegram...", 82, "python-telegram-bot, httpx, PyYAML...")
     core_pkgs = [
         "python-telegram-bot>=21.0,<23.0",
         "httpx>=0.27.0",
@@ -503,15 +508,55 @@ def _install_bot_dependencies(py_exe: str, agent_dir: Path) -> Tuple[bool, str]:
         "psutil>=5.9.0",
     ]
     rc1, out1, err1 = _run_cmd_sync(
-        [py_exe, "-m", "pip", "install", "--quiet", *core_pkgs],
+        [py_exe, "-m", "pip", "install", "--no-input", "--upgrade", *core_pkgs],
         cwd=agent_dir,
-        timeout=180.0,
+        timeout=240.0,
     )
     _set_task(True, "Finalisation des dépendances...", 92)
     req_file = agent_dir / "requirements.txt"
     if req_file.is_file():
-        _run_cmd_sync([py_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"], cwd=agent_dir, timeout=180.0)
-    return (rc1 == 0), (err1 or out1)
+        _run_cmd_sync([py_exe, "-m", "pip", "install", "--no-input", "-r", str(req_file)], cwd=agent_dir, timeout=240.0)
+
+    rc_imp, _, err_imp = _run_cmd_sync(
+        [py_exe, "-c", "import telegram, httpx, dotenv, psutil, yaml"],
+        cwd=agent_dir,
+        timeout=15.0,
+    )
+    if rc_imp != 0:
+        msg = f"Échec installation dépendances ({err1 or out1 or err_imp})"
+        log_file = agent_dir / "tmp" / "bot_runtime.log"
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_file, "a", encoding="utf-8", errors="replace") as lf:
+            lf.write(f"\n[PIP ERROR] {msg}\n")
+        return False, msg
+    return True, "OK"
+
+
+def heal_with_agy_cli(error_msg: str, logs: str, agent_dir: Path, py_exe: Optional[str]) -> Tuple[bool, str]:
+    """Send live error & logs to Antigravity CLI (`agy -p`) so the AI diagnoses and fixes the issue itself."""
+    agy_bin = _find_agy()
+    if not agy_bin:
+        return False, "Antigravity CLI (agy) introuvable pour l'auto-réparation."
+
+    _set_task(True, "🤖 Antigravity CLI analyse et corrige l'erreur...", 88, error_msg[:100])
+    prompt = (
+        f"CRITICAL AUTO-HEAL TASK in '{agent_dir}':\n"
+        f"The Telegram bot (bot.py) failed to start using Python '{py_exe or 'unknown'}'.\n"
+        f"Error: {error_msg}\n\n"
+        f"Recent logs:\n{logs[-2000:]}\n\n"
+        "Diagnose the root cause and fix it immediately on this machine (e.g. run pip install / ensurepip / fix missing files or config). "
+        "Verify with `python -c \"import telegram, httpx, dotenv, psutil, yaml\"` using that Python interpreter, then reply concisely with what you fixed."
+    )
+    rc, out, err = _run_cmd_sync(
+        [agy_bin, "-p", prompt, "--dangerously-skip-permissions", "--model", "gemini-4-hydrogen-medium"],
+        cwd=agent_dir,
+        timeout=180.0,
+    )
+    log_file = agent_dir / "tmp" / "bot_runtime.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_file, "a", encoding="utf-8", errors="replace") as lf:
+        lf.write(f"\n[AGY AUTO-HEAL rc={rc}]\n{out}\n{err}\n")
+    return (rc == 0), (out or err or "Antigravity CLI repair finished.")
 
 
 def get_bot_logs(lines: int = 80) -> Dict[str, Any]:
@@ -547,6 +592,10 @@ def start_agent(_retried: bool = False) -> Dict[str, Any]:
             _set_task(False)
             return {"ok": False, "error": "Python 3 introuvable après installation."}
         _install_bot_dependencies(python_exe, agent_dir)
+    else:
+        rc_pre, _, _ = _run_cmd_sync([python_exe, "-c", "import telegram, httpx, dotenv, psutil, yaml"], cwd=agent_dir, timeout=10.0)
+        if rc_pre != 0:
+            _install_bot_dependencies(python_exe, agent_dir)
     _set_task(True, "Démarrage du Bot Telegram...", 96)
 
     log_dir = agent_dir / "tmp"
@@ -569,18 +618,23 @@ def start_agent(_retried: bool = False) -> Dict[str, Any]:
         kwargs["stderr"] = lf
         proc = subprocess.Popen([python_exe, "-u", str(bot_py)], **kwargs)
 
-    # Verify the process survives startup (1.5s) and auto-heal missing packages if needed
+    # Verify the process survives startup (1.5s) and auto-heal missing packages or invoke agy CLI if needed
     time.sleep(1.5)
     rc = proc.poll()
     if rc is not None:
         tail_lines = get_bot_logs(40).get("lines", [])
         tail = "\n".join(tail_lines)
-        if ("ModuleNotFoundError" in tail or "ImportError" in tail or "No module named" in tail) and not _retried:
-            _install_bot_dependencies(python_exe, agent_dir)
+        if not _retried:
+            if "ModuleNotFoundError" in tail or "ImportError" in tail or "No module named" in tail:
+                _install_bot_dependencies(python_exe, agent_dir)
+            else:
+                heal_with_agy_cli(f"Exit code {rc}", tail, agent_dir, python_exe)
             return start_agent(_retried=True)
-        _set_task(False)
+        # Final AI repair attempt if still failing
         last_err = next((ln for ln in reversed(tail_lines) if "Error" in ln or "Exception" in ln or ln.strip()), f"code {rc}")
-        return {"ok": False, "error": f"Arrêt du bot ({last_err[:120]})", "logs": tail, "status": get_agent_status()}
+        ok_agy, agy_msg = heal_with_agy_cli(last_err, tail, agent_dir, python_exe)
+        _set_task(False)
+        return {"ok": False, "error": f"Arrêt du bot ({last_err[:120]})", "logs": "\n".join(get_bot_logs(50).get("lines", [])), "agy_heal": agy_msg, "status": get_agent_status()}
 
     _set_task(False)
     return {"ok": True, "pid": proc.pid, "status": get_agent_status()}
@@ -608,8 +662,12 @@ def diagnose_and_fix_agent() -> Dict[str, Any]:
 
     rc_chk, _, _ = _run_cmd_sync([py, "-c", "import telegram, httpx, dotenv, psutil, yaml"], cwd=agent_dir, timeout=10.0)
     if rc_chk != 0:
-        _install_bot_dependencies(py, agent_dir)
-        fixes.append("Dépendances Python installées")
+        ok_dep, dep_msg = _install_bot_dependencies(py, agent_dir)
+        if ok_dep:
+            fixes.append("Dépendances Python installées")
+        else:
+            ok_agy, agy_msg = heal_with_agy_cli(dep_msg, "\n".join(get_bot_logs(30).get("lines", [])), agent_dir, py)
+            fixes.append(f"Auto-réparation Antigravity CLI ({'OK' if ok_agy else 'tentée'})")
 
     # 3. Ensure agy CLI
     if not _find_agy():
