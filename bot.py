@@ -1667,6 +1667,88 @@ async def cmd_workspace(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines), reply_markup=get_workspace_keyboard(settings, user_lang=user_lang), parse_mode=PM)
 
 
+async def cmd_google(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Per-user Multi-Account Google Pool management (/google, /google add, /google code <c>, /google switch <e>)."""
+    uid = update.effective_user.id if update.effective_user else 0
+    if not is_authorized(uid, update.effective_user):
+        return
+    import google_pool
+    uid_str = str(uid)
+    args = context.args or []
+    sub = args[0].lower() if args else ""
+
+    # Admin override: /google user <target_uid> [switch|remove|auto] ...
+    if sub == "user" and len(args) >= 2 and is_admin(uid, update.effective_user):
+        uid_str = args[1].strip()
+        args = args[2:]
+        sub = args[0].lower() if args else ""
+
+    if sub == "add":
+        res = await asyncio.to_thread(google_pool.start_no_browser_login, uid_str)
+        if res.get("ok"):
+            await update.message.reply_text(
+                f"🔐 <b>Connexion à votre compte Google :</b>\n\n"
+                f"1️⃣ Ouvrez ce lien :\n{h(res['url'])}\n\n"
+                f"2️⃣ Connectez-vous, puis envoyez :\n<code>/google code VOTRE_CODE</code>",
+                parse_mode=PM,
+            )
+        else:
+            await update.message.reply_text(f"❌ {h(res.get('error', 'Erreur'))}", parse_mode=PM)
+        return
+
+    if sub == "code" and len(args) >= 2:
+        code_val = " ".join(args[1:]).strip()
+        res = await asyncio.to_thread(google_pool.submit_no_browser_code, uid_str, code_val)
+        if res.get("ok"):
+            await update.message.reply_text(
+                f"✅ Compte Google connecté et ajouté à votre pool : <b>{h(res['email'])}</b>",
+                parse_mode=PM,
+            )
+        else:
+            await update.message.reply_text(f"❌ {h(res.get('error', 'Code invalide'))}", parse_mode=PM)
+        return
+
+    if sub == "switch" and len(args) >= 2:
+        res = await asyncio.to_thread(google_pool.switch_account, args[1].strip(), uid_str)
+        msg = f"✅ Compte actif : <b>{h(args[1])}</b>" if res.get("ok") else f"❌ {h(res.get('error', ''))}"
+        await update.message.reply_text(msg, parse_mode=PM)
+        return
+
+    if sub == "remove" and len(args) >= 2:
+        await asyncio.to_thread(google_pool.remove_account, args[1].strip(), uid_str)
+        await update.message.reply_text(f"🗑️ Compte retiré : <code>{h(args[1])}</code>", parse_mode=PM)
+        return
+
+    if sub == "auto":
+        pool = google_pool.list_accounts(user_id=uid_str)
+        new_val = not bool(pool.get("auto_rotate", True))
+        google_pool.set_auto_rotate(new_val, user_id=uid_str)
+        await update.message.reply_text(f"🔄 Rotation automatique : <b>{'ON' if new_val else 'OFF'}</b>", parse_mode=PM)
+        return
+
+    pool = google_pool.list_accounts(user_id=uid_str)
+    accs = pool.get("accounts", [])
+    lines = [
+        "🔐 <b>Vos Comptes Google (Pool Personnel)</b>",
+        f"🔄 Rotation auto sur quota épuisé : <b>{'ON' if pool.get('auto_rotate', True) else 'OFF'}</b>\n",
+    ]
+    if not accs:
+        lines.append("<i>Aucun compte personnel enregistré.</i>")
+    else:
+        for a in accs:
+            badge = "🟢 Actif" if a.get("is_active") else "⚪ Prêt"
+            cd = f" (Cooldown {a['cooldown_remaining']//60}m)" if a.get("cooldown_remaining", 0) > 0 else ""
+            lines.append(f"• {badge} — <code>{h(a['email'])}</code>{cd}")
+    lines.append(
+        "\n<b>Commandes :</b>\n"
+        "• <code>/google add</code> — Ajouter un compte Google\n"
+        "• <code>/google switch email</code> — Changer de compte\n"
+        "• <code>/google remove email</code> — Retirer un compte\n"
+        "• <code>/google auto</code> — Activer/Désactiver la rotation"
+    )
+    await update.message.reply_text("\n".join(lines), parse_mode=PM)
+
+
 async def cmd_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id if update.effective_user else 0
     if not is_admin(uid, update.effective_user):
@@ -1906,6 +1988,7 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"• 🤖 <b>Bots Dédiés actifs :</b> <code>{active_bots}</code>\n"
             f"• ⏳ <b>En attente d'approbation :</b> <code>{pending}</code>\n"
             f"• 🚫 <b>Bloqués :</b> <code>{blocked}</code>\n\n"
+            "💡 <i>Comptes Google d'un user : <code>/google user &lt;ID&gt;</code></i>\n"
             "<i>Cliquez sur un utilisateur pour configurer ses permissions, son isolation ou son bot dédié :</i>"
         )
     else:
@@ -6464,6 +6547,7 @@ def main():
     app.add_handler(CommandHandler("remote", cmd_remote))
     app.add_handler(CommandHandler("workspace", cmd_workspace))
     app.add_handler(CommandHandler("update", cmd_update))
+    app.add_handler(CommandHandler("google", cmd_google))
     app.add_handler(CommandHandler("update_cli", cmd_update_cli))
     app.add_handler(CommandHandler("users", cmd_users))
     app.add_handler(CommandHandler("commands", cmd_commands))

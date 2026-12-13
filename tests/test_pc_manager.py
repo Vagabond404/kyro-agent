@@ -267,3 +267,38 @@ def test_find_python_when_frozen_and_google_login_lock(tmp_path, monkeypatch):
     r_lock = google_pool.start_add_account_login()
     assert r_lock["ok"] is True
     assert r_lock.get("already_running") is True
+
+
+def test_per_user_google_pool_isolation(tmp_path, monkeypatch):
+    import google_pool
+
+    fake_cli_state = tmp_path / "jetski_state.pbtxt"
+    pool_dir = tmp_path / "pool"
+    monkeypatch.setattr(google_pool, "AUTH_FILES", [fake_cli_state])
+    monkeypatch.setattr(google_pool, "POOL_DIR", pool_dir)
+    monkeypatch.setattr(google_pool, "POOL_INDEX_FILE", pool_dir / "pool.json")
+
+    # User 111 connects two accounts
+    fake_cli_state.write_text("u1_acc1", encoding="utf-8")
+    monkeypatch.setattr(google_pool, "get_current_signed_in_email", lambda: "u1a@gmail.com")
+    google_pool.snapshot_current_account(user_id="111")
+
+    fake_cli_state.write_text("u1_acc2", encoding="utf-8")
+    monkeypatch.setattr(google_pool, "get_current_signed_in_email", lambda: "u1b@gmail.com")
+    google_pool.snapshot_current_account(user_id="111")
+
+    # User 222 connects their own account
+    fake_cli_state.write_text("u2_acc1", encoding="utf-8")
+    monkeypatch.setattr(google_pool, "get_current_signed_in_email", lambda: "u2a@gmail.com")
+    google_pool.snapshot_current_account(user_id="222")
+
+    # Pools are strictly isolated
+    assert len(google_pool.list_accounts(user_id="111")["accounts"]) == 2
+    assert len(google_pool.list_accounts(user_id="222")["accounts"]) == 1
+    assert google_pool.list_accounts(user_id="222")["active_email"] == "u2a@gmail.com"
+
+    # Rotating user 111 switches to u1a@gmail.com without touching user 222
+    rot, new_em = google_pool.rotate_to_next_account(user_id="111")
+    assert rot is True
+    assert new_em == "u1a@gmail.com"
+    assert google_pool.list_accounts(user_id="222")["active_email"] == "u2a@gmail.com"

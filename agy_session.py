@@ -250,6 +250,12 @@ class AgySession:
             logger.error("Antigravity binary (agy) not found!")
             return False
 
+        try:
+            from google_pool import ensure_user_active_account
+            ensure_user_active_account(user_id=settings.get("user_id"))
+        except Exception:
+            pass
+
         cmd = [
             bin_path,
             "--input-format",
@@ -734,7 +740,7 @@ class AgySession:
                                     if allow_account_rotation:
                                         try:
                                             from google_pool import rotate_to_next_account
-                                            rotated, new_email = rotate_to_next_account()
+                                            rotated, new_email = rotate_to_next_account(user_id=settings.get("user_id"))
                                             if rotated:
                                                 logger.info(f"Seamless Google account failover -> {new_email}. Restarting warm session...")
                                                 await self._stop_process()
@@ -813,7 +819,7 @@ class AgySession:
                     if allow_account_rotation:
                         try:
                             from google_pool import rotate_to_next_account
-                            rotated, new_email = rotate_to_next_account()
+                            rotated, new_email = rotate_to_next_account(user_id=settings.get("user_id"))
                             if rotated:
                                 logger.info(f"Seamless Google account failover (stderr) -> {new_email}. Retrying...")
                                 await self._stop_process()
