@@ -44,6 +44,8 @@ from pc_manager.system_ops import (
     add_mcp_server,
     check_agent_updates,
     delete_scheduled_task,
+    detect_telegram_chat_id,
+    diagnose_and_fix_agent,
     fs_explorer_delete,
     fs_explorer_list,
     fs_explorer_mkdir,
@@ -52,6 +54,7 @@ from pc_manager.system_ops import (
     get_agent_status,
     get_agy_status,
     get_background_processes,
+    get_bot_logs,
     get_folders_state,
     get_network_status,
     get_scheduled_tasks,
@@ -232,6 +235,24 @@ def local_telegram_test(payload: Dict[str, str], request: Request):
     return test_telegram_token(payload.get("token", ""))
 
 
+@app.post("/api/local/telegram/detect-id")
+def local_telegram_detect_id(payload: Dict[str, str], request: Request):
+    _require_localhost(request)
+    return detect_telegram_chat_id(payload.get("token", ""))
+
+
+@app.get("/api/local/bot/logs")
+def local_bot_logs(request: Request, lines: int = 80):
+    _require_localhost(request)
+    return get_bot_logs(lines=lines)
+
+
+@app.post("/api/local/bot/autofix")
+def local_bot_autofix(request: Request):
+    _require_localhost(request)
+    return diagnose_and_fix_agent()
+
+
 @app.post("/api/local/isolation")
 def local_isolation_update(payload: IsolationPayload, request: Request):
     _require_localhost(request)
@@ -391,6 +412,12 @@ def local_google_pool(request: Request):
 def local_google_add_login(request: Request):
     _require_localhost(request)
     return google_pool.start_add_account_login()
+
+
+@app.get("/api/local/google/poll-login")
+def local_google_poll_login(request: Request):
+    _require_localhost(request)
+    return google_pool.poll_login_status()
 
 
 @app.post("/api/local/google/capture")

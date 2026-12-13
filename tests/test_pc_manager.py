@@ -245,3 +245,25 @@ def test_webhook_and_file_explorer(isolated_bridge, monkeypatch):
 
     r_del = c.post("/api/local/files/delete", json={"rel_path": "sub/test.txt"})
     assert r_del.status_code == 200
+
+
+def test_find_python_when_frozen_and_google_login_lock(tmp_path, monkeypatch):
+    import sys
+    from pc_manager import system_ops
+    import google_pool
+
+    # Simulate frozen executable: _find_python_exe must NOT return Kyro_Control.exe
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Kyro_Control.exe"))
+    py = system_ops._find_python_exe(tmp_path)
+    assert py is None or "Kyro_Control.exe" not in py
+
+    # Test single-instance lock on start_add_account_login
+    class DummyProc:
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(google_pool, "_LOGIN_PROC", DummyProc())
+    r_lock = google_pool.start_add_account_login()
+    assert r_lock["ok"] is True
+    assert r_lock.get("already_running") is True

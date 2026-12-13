@@ -143,6 +143,40 @@ def logout_google() -> Dict[str, Any]:
     return {"ok": rc == 0, "output": (out + "\n" + err).strip(), "status": get_agy_status()}
 
 
+def detect_telegram_chat_id(token: str) -> Dict[str, Any]:
+    """Poll Telegram getUpdates to auto-detect the user's Telegram ID after they send /start."""
+    tok = (token or "").strip()
+    if not tok:
+        env_data = _read_env_file(_get_agent_dir() / ".env")
+        tok = (env_data.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not tok:
+        return {"ok": False, "error": "Telegram Bot Token is required."}
+    try:
+        import httpx
+        with httpx.Client(timeout=10.0) as client:
+            r = client.get(f"https://api.telegram.org/bot{tok}/getUpdates", params={"limit": 20})
+            data = r.json()
+            if not data.get("ok"):
+                return {"ok": False, "error": data.get("description", "Telegram API error")}
+            results = data.get("result") or []
+            for upd in reversed(results):
+                msg = upd.get("message") or upd.get("edited_message") or {}
+                frm = msg.get("from") or {}
+                chat = msg.get("chat") or {}
+                uid = frm.get("id") or chat.get("id")
+                if uid:
+                    return {
+                        "ok": True,
+                        "user_id": str(uid),
+                        "username": frm.get("username") or "",
+                        "first_name": frm.get("first_name") or "",
+                        "text": (msg.get("text") or "")[:40],
+                    }
+            return {"ok": False, "waiting": True, "error": "Aucun message reçu. Envoyez /start à votre bot sur Telegram."}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def test_telegram_token(token: str) -> Dict[str, Any]:
     tok = (token or "").strip()
     if not tok:
@@ -345,33 +379,144 @@ def save_agent_config(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "error": str(e)}
 
 
-def start_agent() -> Dict[str, Any]:
+def _find_python_exe(agent_dir: Path, prefer_windowless: bool = False) -> Optional[str]:
+    """Locate a real Python interpreter (never sys.executable when frozen as .exe)."""
+    candidates: List[Path] = []
+    if IS_WINDOWS:
+        venv_dir = agent_dir / ".venv" / "Scripts"
+        if prefer_windowless:
+            candidates.append(venv_dir / "pythonw.exe")
+        candidates.append(venv_dir / "python.exe")
+    else:
+        candidates.append(agent_dir / ".venv" / "bin" / "python")
+
+    if not getattr(sys, "frozen", False):
+        if IS_WINDOWS and prefer_windowless:
+            candidates.append(Path(sys.executable).with_name("pythonw.exe"))
+        candidates.append(Path(sys.executable))
+
+    for name in ("python.exe", "python") if IS_WINDOWS else ("python3", "python"):
+        w = shutil.which(name)
+        if w and "windowsapps" not in w.lower():
+            candidates.append(Path(w))
+
+    if IS_WINDOWS:
+        for base in (Path(os.getenv("LOCALAPPDATA", "")) / "Programs" / "Python", Path("C:/Program Files")):
+            if base.is_dir():
+                for sub in sorted(base.glob("Python3*"), reverse=True):
+                    candidates.append(sub / ("pythonw.exe" if prefer_windowless else "python.exe"))
+                    candidates.append(sub / "python.exe")
+
+    for c in candidates:
+        try:
+            if c.is_file():
+                return str(c.resolve())
+        except Exception:
+            continue
+    return None
+
+
+def get_bot_logs(lines: int = 80) -> Dict[str, Any]:
+    agent_dir = _get_agent_dir()
+    for p in (agent_dir / "tmp" / "bot_runtime.log", agent_dir / "bot.log", agent_dir / "tmp" / "bot.log"):
+        if p.is_file():
+            txt = p.read_text(encoding="utf-8", errors="replace").splitlines()
+            return {"ok": True, "file": str(p), "lines": txt[-lines:]}
+    return {"ok": True, "file": "", "lines": ["Aucun log pour le moment."]}
+
+
+def start_agent(_retried: bool = False) -> Dict[str, Any]:
     agent_dir = _get_agent_dir()
     bot_py = agent_dir / "bot.py"
     if not bot_py.is_file():
-        return {"ok": False, "error": "bot.py not found in agent directory."}
+        return {"ok": False, "error": "bot.py introuvable dans le dossier de l'agent."}
+
     if _find_running_bot_pids(agent_dir):
-        return {"ok": True, "message": "Already running", "status": get_agent_status()}
+        return {"ok": True, "message": "Déjà en cours d'exécution", "status": get_agent_status()}
+
+    env_data = _read_env_file(agent_dir / ".env")
+    if not env_data.get("TELEGRAM_BOT_TOKEN"):
+        return {"ok": False, "error": "TELEGRAM_BOT_TOKEN manquant. Configurez le bot Telegram d'abord."}
+
+    python_exe = _find_python_exe(agent_dir, prefer_windowless=False)
+    if not python_exe:
+        return {"ok": False, "error": "Python 3 introuvable sur ce PC. Installez Python 3.10+ ou utilisez l'assistant d'installation."}
+
+    log_dir = agent_dir / "tmp"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "bot_runtime.log"
 
     kwargs: Dict[str, Any] = {
         "cwd": str(agent_dir),
         "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
     }
     if IS_WINDOWS:
         kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
 
-    python_exe = sys.executable
-    if IS_WINDOWS:
-        pw = Path(sys.executable).with_name("pythonw.exe")
-        if pw.is_file():
-            python_exe = str(pw)
+    with open(log_file, "a", encoding="utf-8", errors="replace") as lf:
+        lf.write(f"\n--- Starting KYRO Bot ({time.strftime('%Y-%m-%d %H:%M:%S')}) ---\n")
+        lf.flush()
+        kwargs["stdout"] = lf
+        kwargs["stderr"] = lf
+        proc = subprocess.Popen([python_exe, "-u", str(bot_py)], **kwargs)
 
-    subprocess.Popen([python_exe, str(bot_py)], **kwargs)
-    return {"ok": True, "status": get_agent_status()}
+    # Verify the process survives startup (1.5s) and auto-heal missing packages if needed
+    time.sleep(1.5)
+    rc = proc.poll()
+    if rc is not None:
+        tail = "\n".join(get_bot_logs(30).get("lines", []))
+        if ("ModuleNotFoundError" in tail or "No module named" in tail) and not _retried:
+            req_file = agent_dir / "requirements.txt"
+            if req_file.is_file():
+                _run_cmd_sync([python_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"], cwd=agent_dir, timeout=180.0)
+                return start_agent(_retried=True)
+        return {"ok": False, "error": f"Le bot s'est arrêté (code {rc}).", "logs": tail, "status": get_agent_status()}
+
+    return {"ok": True, "pid": proc.pid, "status": get_agent_status()}
+
+
+def diagnose_and_fix_agent() -> Dict[str, Any]:
+    """Automatically diagnose and fix common setup/runtime issues (Python, deps, duplicate bots, agy, workspace)."""
+    agent_dir = _get_agent_dir()
+    fixes: List[str] = []
+
+    # 1. Ensure workspace exists
+    ws = agent_dir / "workspace"
+    if not ws.exists():
+        ws.mkdir(parents=True, exist_ok=True)
+        fixes.append("Workspace créé")
+
+    # 2. Ensure Python & dependencies
+    py = _find_python_exe(agent_dir, prefer_windowless=False)
+    if not py:
+        return {"ok": False, "fixes": fixes, "error": "Python 3 introuvable. Installez Python 3.11."}
+
+    rc_chk, _, _ = _run_cmd_sync([py, "-c", "import telegram, httpx, dotenv, psutil"], cwd=agent_dir, timeout=10.0)
+    if rc_chk != 0 and (agent_dir / "requirements.txt").is_file():
+        _run_cmd_sync([py, "-m", "pip", "install", "-r", str(agent_dir / "requirements.txt"), "--quiet"], cwd=agent_dir, timeout=180.0)
+        fixes.append("Dépendances Python réinstallées")
+
+    # 3. Ensure agy CLI
+    if not _find_agy():
+        install_agy_cli()
+        fixes.append("Antigravity CLI installé")
+
+    # 4. Kill duplicate/stuck bot processes and restart cleanly
+    pids = _find_running_bot_pids(agent_dir)
+    if len(pids) > 1:
+        stop_agent()
+        fixes.append(f"Processus en double nettoyés ({len(pids)})")
+
+    if not _find_running_bot_pids(agent_dir):
+        res = start_agent()
+        if res.get("ok"):
+            fixes.append("Bot Telegram redémarré")
+        else:
+            return {"ok": False, "fixes": fixes, "error": res.get("error", "Échec démarrage"), "logs": res.get("logs", "")}
+
+    return {"ok": True, "fixes": fixes or ["Tout fonctionne correctement."], "status": get_agent_status()}
 
 
 def stop_agent() -> Dict[str, Any]:
@@ -468,12 +613,16 @@ def install_or_update_agent() -> Dict[str, Any]:
 
     req_file = agent_dir / "requirements.txt"
     if req_file.is_file():
-        rc_pip, out_pip, err_pip = _run_cmd_sync(
-            [sys.executable, "-m", "pip", "install", "-r", str(req_file), "--quiet"],
-            cwd=agent_dir,
-            timeout=180.0,
-        )
-        outputs.append(f"[pip install] rc={rc_pip}\n{out_pip}\n{err_pip}".strip())
+        py_exe = _find_python_exe(agent_dir, prefer_windowless=False)
+        if py_exe:
+            rc_pip, out_pip, err_pip = _run_cmd_sync(
+                [py_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"],
+                cwd=agent_dir,
+                timeout=180.0,
+            )
+            outputs.append(f"[pip install] rc={rc_pip}\n{out_pip}\n{err_pip}".strip())
+        else:
+            outputs.append("[pip install] Python 3 not found on this PC.")
 
     return {"ok": True, "output": "\n\n".join(outputs), "status": get_agent_status()}
 

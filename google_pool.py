@@ -303,8 +303,20 @@ def set_auto_rotate(enabled: bool) -> Dict[str, Any]:
     return {"ok": True, "pool": list_accounts()}
 
 
+_LOGIN_PROC: Optional[subprocess.Popen] = None
+_LOGIN_LOCK_TS: float = 0.0
+
+
 def start_add_account_login() -> Dict[str, Any]:
-    """Snapshot current account (if any), log out, and launch `agy login` for a new Google account."""
+    """Snapshot current account (if any), log out, and launch ONE `agy login` process."""
+    global _LOGIN_PROC, _LOGIN_LOCK_TS
+    now = time.time()
+    if _LOGIN_PROC is not None and _LOGIN_PROC.poll() is None:
+        return {"ok": True, "already_running": True, "message": "Connexion Google déjà en cours dans votre navigateur."}
+    if (now - _LOGIN_LOCK_TS) < 4.0:
+        return {"ok": True, "already_running": True, "message": "Ouverture en cours..."}
+    _LOGIN_LOCK_TS = now
+
     cur = get_current_signed_in_email()
     if cur:
         snapshot_current_account()
@@ -313,13 +325,27 @@ def start_add_account_login() -> Dict[str, Any]:
     if not bin_path:
         return {"ok": False, "error": "agy CLI not found."}
     try:
-        kwargs: Dict[str, Any] = {}
+        kwargs: Dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
         if IS_WINDOWS:
-            kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE
-        subprocess.Popen([bin_path, "login"], **kwargs)
-        return {"ok": True, "message": "Browser login launched. Click 'Capture Account' once signed in."}
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        _LOGIN_PROC = subprocess.Popen([bin_path, "login"], **kwargs)
+        return {"ok": True, "message": "Navigateur ouvert pour la connexion Google."}
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+def poll_login_status() -> Dict[str, Any]:
+    """Check if Google OAuth completed; if so, auto-snapshot the account and return pool."""
+    email = get_current_signed_in_email()
+    if email:
+        res = snapshot_current_account()
+        return {"logged_in": True, "email": email, "pool": res.get("pool") or list_accounts()}
+    running = (_LOGIN_PROC is not None and _LOGIN_PROC.poll() is None)
+    return {"logged_in": False, "running": running}
 
 
 def list_accounts() -> Dict[str, Any]:
