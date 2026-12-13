@@ -416,6 +416,55 @@ def _find_python_exe(agent_dir: Path, prefer_windowless: bool = False) -> Option
     return None
 
 
+def install_python_runtime(agent_dir: Optional[Path] = None) -> Tuple[bool, str]:
+    """Automatically download and silently install Python 3.11 (per-user, no admin needed) if missing."""
+    adir = agent_dir or _get_agent_dir()
+    existing = _find_python_exe(adir, prefer_windowless=False)
+    if existing:
+        return True, f"Python already available: {existing}"
+
+    if not IS_WINDOWS:
+        return False, "Automatic Python installation is only supported on Windows."
+
+    installer_path = Path(os.getenv("TEMP", str(adir))) / "python-3.11.9-amd64.exe"
+    url = "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe"
+    target_dir = Path(os.getenv("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Programs" / "Python" / "Python311"
+
+    try:
+        import httpx
+        with httpx.Client(follow_redirects=True, timeout=120.0) as client:
+            with client.stream("GET", url) as r:
+                r.raise_for_status()
+                with open(installer_path, "wb") as f:
+                    for chunk in r.iter_bytes(chunk_size=65536):
+                        f.write(chunk)
+    except Exception as e:
+        return False, f"Failed to download Python 3.11: {e}"
+
+    rc, out, err = _run_cmd_sync(
+        [
+            str(installer_path),
+            "/quiet",
+            "InstallAllUsers=0",
+            f"TargetDir={target_dir}",
+            "PrependPath=1",
+            "Include_pip=1",
+            "Include_test=0",
+        ],
+        cwd=adir,
+        timeout=240.0,
+    )
+    try:
+        installer_path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+    py_exe = _find_python_exe(adir, prefer_windowless=False)
+    if py_exe:
+        return True, f"Python 3.11 installed successfully: {py_exe}"
+    return False, f"Python installer exited with code {rc}: {err or out}"
+
+
 def get_bot_logs(lines: int = 80) -> Dict[str, Any]:
     agent_dir = _get_agent_dir()
     for p in (agent_dir / "tmp" / "bot_runtime.log", agent_dir / "bot.log", agent_dir / "tmp" / "bot.log"):
@@ -440,7 +489,15 @@ def start_agent(_retried: bool = False) -> Dict[str, Any]:
 
     python_exe = _find_python_exe(agent_dir, prefer_windowless=False)
     if not python_exe:
-        return {"ok": False, "error": "Python 3 introuvable sur ce PC. Installez Python 3.10+ ou utilisez l'assistant d'installation."}
+        ok_py, msg_py = install_python_runtime(agent_dir)
+        if not ok_py:
+            return {"ok": False, "error": msg_py}
+        python_exe = _find_python_exe(agent_dir, prefer_windowless=False)
+        if not python_exe:
+            return {"ok": False, "error": "Python 3 introuvable après installation."}
+        req_file = agent_dir / "requirements.txt"
+        if req_file.is_file():
+            _run_cmd_sync([python_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"], cwd=agent_dir, timeout=240.0)
 
     log_dir = agent_dir / "tmp"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -488,10 +545,14 @@ def diagnose_and_fix_agent() -> Dict[str, Any]:
         ws.mkdir(parents=True, exist_ok=True)
         fixes.append("Workspace créé")
 
-    # 2. Ensure Python & dependencies
+    # 2. Ensure Python & dependencies (auto-install Python 3.11 if missing)
     py = _find_python_exe(agent_dir, prefer_windowless=False)
     if not py:
-        return {"ok": False, "fixes": fixes, "error": "Python 3 introuvable. Installez Python 3.11."}
+        ok_py, msg_py = install_python_runtime(agent_dir)
+        if not ok_py:
+            return {"ok": False, "fixes": fixes, "error": msg_py}
+        fixes.append("Python 3.11 installé automatiquement")
+        py = _find_python_exe(agent_dir, prefer_windowless=False)
 
     rc_chk, _, _ = _run_cmd_sync([py, "-c", "import telegram, httpx, dotenv, psutil"], cwd=agent_dir, timeout=10.0)
     if rc_chk != 0 and (agent_dir / "requirements.txt").is_file():
@@ -614,15 +675,23 @@ def install_or_update_agent() -> Dict[str, Any]:
     req_file = agent_dir / "requirements.txt"
     if req_file.is_file():
         py_exe = _find_python_exe(agent_dir, prefer_windowless=False)
+        if not py_exe:
+            ok_py, msg_py = install_python_runtime(agent_dir)
+            outputs.append(f"[python install] {msg_py}")
+            py_exe = _find_python_exe(agent_dir, prefer_windowless=False)
         if py_exe:
+            venv_dir = agent_dir / ".venv"
+            if not venv_dir.exists():
+                _run_cmd_sync([py_exe, "-m", "venv", str(venv_dir)], cwd=agent_dir, timeout=60.0)
+                py_exe = _find_python_exe(agent_dir, prefer_windowless=False) or py_exe
             rc_pip, out_pip, err_pip = _run_cmd_sync(
                 [py_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"],
                 cwd=agent_dir,
-                timeout=180.0,
+                timeout=240.0,
             )
             outputs.append(f"[pip install] rc={rc_pip}\n{out_pip}\n{err_pip}".strip())
         else:
-            outputs.append("[pip install] Python 3 not found on this PC.")
+            outputs.append("[pip install] Python 3 installation failed.")
 
     return {"ok": True, "output": "\n\n".join(outputs), "status": get_agent_status()}
 
