@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -76,18 +77,28 @@ def _find_agy() -> Optional[str]:
 # 1. ANTIGRAVITY CLI (agy)
 # ==============================================================================
 
-def get_agy_status() -> Dict[str, Any]:
+_AGY_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+_NET_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def get_agy_status(force_refresh: bool = False) -> Dict[str, Any]:
+    now = time.time()
+    if not force_refresh and _AGY_CACHE["data"] and (now - _AGY_CACHE["ts"]) < 20.0:
+        return _AGY_CACHE["data"]
+
     bin_path = _find_agy()
     if not bin_path:
-        return {"installed": False, "path": "", "version": "", "usage": []}
+        res = {"installed": False, "path": "", "version": "", "logged_in": False, "usage": []}
+        _AGY_CACHE.update({"ts": now, "data": res})
+        return res
 
-    rc, out, err = _run_cmd_sync([bin_path, "--version"], timeout=8.0)
+    rc, out, err = _run_cmd_sync([bin_path, "--version"], timeout=5.0)
     raw = out or err
     m = re.search(r"\d+\.\d+(?:\.\d+)?", raw)
     version = m.group(0) if m else raw[:32]
 
     usage_rows: List[Dict[str, str]] = []
-    rc_u, out_u, _ = _run_cmd_sync([bin_path, "usage"], timeout=10.0)
+    rc_u, out_u, _ = _run_cmd_sync([bin_path, "usage"], timeout=6.0)
     if rc_u == 0 and out_u:
         for line in out_u.splitlines():
             parts = [p.strip() for p in line.split("\t")]
@@ -99,13 +110,15 @@ def get_agy_status() -> Dict[str, Any]:
                     "reset_at": parts[3] if len(parts) >= 4 else "",
                 })
 
-    return {
+    res = {
         "installed": True,
         "path": bin_path,
         "version": version,
         "logged_in": len(usage_rows) > 0,
         "usage": usage_rows,
     }
+    _AGY_CACHE.update({"ts": now, "data": res})
+    return res
 
 
 def launch_google_login() -> Dict[str, Any]:
@@ -779,7 +792,11 @@ def _get_lan_ip() -> str:
         return "127.0.0.1"
 
 
-def get_network_status() -> Dict[str, Any]:
+def get_network_status(force_refresh: bool = False) -> Dict[str, Any]:
+    now = time.time()
+    if not force_refresh and _NET_CACHE["data"] and (now - _NET_CACHE["ts"]) < 15.0:
+        return _NET_CACHE["data"]
+
     lan_ip = _get_lan_ip()
     hostname = socket.gethostname()
     ts_bin = shutil.which("tailscale") or (
@@ -828,11 +845,13 @@ def get_network_status() -> Dict[str, Any]:
             except Exception:
                 pass
 
-    return {
+    res = {
         "hostname": hostname,
         "lan_ip": lan_ip,
         "tailscale": ts_info,
     }
+    _NET_CACHE.update({"ts": now, "data": res})
+    return res
 
 
 # ==============================================================================

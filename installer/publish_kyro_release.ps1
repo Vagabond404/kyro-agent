@@ -57,7 +57,8 @@ Write-Host "=== 4. Creating tag $Tag and GitHub Release ===" -ForegroundColor Cy
 git tag -f $Tag
 git push -f origin $Tag
 
-$ExePath = Join-Path $Root "dist\Kyro_Control.exe"
+$ExePath = Join-Path $Root "dist\KYRO_Setup_v1.0.0.exe"
+$AssetName = "KYRO_Setup_v1.0.0.exe"
 $ReleaseTitle = "KYRO Agent ${Tag}"
 $ReleaseNotes = "KYRO Agent & KYRO Control ${Tag} (Official V1 Release - all prior versions were Beta): Multi-Account Google Rotation, Tailscale/LAN PC Bridge, Remote Server Control API, Telegram Webhook, Agent File Explorer, Windows Universal Installer."
 
@@ -91,17 +92,17 @@ if ($HasGh) {
     }
 
     if (Test-Path $ExePath) {
-        foreach ($asset in ($rel.assets | Where-Object { $_.name -eq "Kyro_Control.exe" })) {
+        foreach ($asset in ($rel.assets | Where-Object { $_.name -eq $AssetName -or $_.name -eq "Kyro_Control.exe" })) {
             Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$NewRepo/releases/assets/$($asset.id)" -Method Delete -Headers $headers | Out-Null
         }
-        Write-Host "Uploading Kyro_Control.exe..." -ForegroundColor Cyan
-        $uploadUrl = ($rel.upload_url -replace '\{\?name,label\}', '') + "?name=Kyro_Control.exe"
+        Write-Host "Uploading $AssetName..." -ForegroundColor Cyan
+        $uploadUrl = ($rel.upload_url -replace '\{\?name,label\}', '') + "?name=$AssetName"
         $upHeaders = @{
             Authorization = "Bearer $Token"
             "Content-Type" = "application/octet-stream"
             "User-Agent" = "KYRO-Release-Script"
         }
         Invoke-RestMethod -Uri $uploadUrl -Method Post -Headers $upHeaders -InFile $ExePath | Out-Null
-        Write-Host "[OK] Kyro_Control.exe uploaded to Release ${Tag}!" -ForegroundColor Green
+        Write-Host "[OK] $AssetName uploaded to Release ${Tag}!" -ForegroundColor Green
     }
 }

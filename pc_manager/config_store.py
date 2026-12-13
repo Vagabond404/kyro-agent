@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 IS_WINDOWS = (os.name == "nt")
-BASE_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    _exe_dir = Path(sys.executable).resolve().parent
+    BASE_DIR = _exe_dir.parent if (_exe_dir.name.lower() == "bin" and (_exe_dir.parent / "bot.py").is_file()) else _exe_dir
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 PC_MANAGER_CONFIG_FILE = Path.home() / ".antigravity_pc_manager.json"
 
 DEFAULT_WHITELIST = [

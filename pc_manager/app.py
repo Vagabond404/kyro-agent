@@ -10,9 +10,11 @@ Combines:
 import argparse
 import os
 import secrets
+import socket
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -148,17 +150,25 @@ class IsolationPayload(BaseModel):
 # --- Local Management Endpoints ---
 
 @app.get("/api/local/overview")
-def local_overview(request: Request):
+def local_overview(request: Request, refresh: bool = False):
     _require_localhost(request)
     cfg = load_pc_config()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_agy = pool.submit(get_agy_status, refresh)
+        f_agent = pool.submit(get_agent_status)
+        f_net = pool.submit(get_network_status, refresh)
+        f_gpool = pool.submit(google_pool.list_accounts)
+        f_folders = pool.submit(get_folders_state)
+        f_startup = pool.submit(get_startup_enabled)
+
     return {
         "config": cfg,
-        "startup_enabled": get_startup_enabled(),
-        "agy": get_agy_status(),
-        "agent": get_agent_status(),
-        "network": get_network_status(),
-        "folders": get_folders_state(),
-        "google_pool": google_pool.list_accounts(),
+        "startup_enabled": f_startup.result(),
+        "agy": f_agy.result(),
+        "agent": f_agent.result(),
+        "network": f_net.result(),
+        "folders": f_folders.result(),
+        "google_pool": f_gpool.result(),
         "audit_log": get_audit_log()[:40],
     }
 
@@ -612,18 +622,23 @@ def main():
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
 
-    # Wait briefly for server socket to bind
-    time.sleep(0.6)
+    # Poll briefly until uvicorn binds (typically ~80ms)
+    for _ in range(40):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.05):
+                break
+        except OSError:
+            time.sleep(0.05)
 
     import webview
     js_api = DesktopJsApi()
     window = webview.create_window(
-        "KYRO — Agent & Mesh Control Center",
+        "KYRO — Control Center",
         f"http://127.0.0.1:{port}/",
         width=1240,
         height=820,
         min_size=(980, 660),
-        background_color="#090d16",
+        background_color="#0f1117",
         js_api=js_api,
     )
     js_api.set_window(window)
