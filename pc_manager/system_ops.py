@@ -79,6 +79,18 @@ def _find_agy() -> Optional[str]:
 
 _AGY_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
 _NET_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+_TASK_STATUS: Dict[str, Any] = {"active": False, "step": "", "progress": 0, "detail": ""}
+
+
+def get_runtime_task_status() -> Dict[str, Any]:
+    return dict(_TASK_STATUS)
+
+
+def _set_task(active: bool, step: str = "", progress: int = 0, detail: str = "") -> None:
+    _TASK_STATUS["active"] = active
+    _TASK_STATUS["step"] = step
+    _TASK_STATUS["progress"] = max(0, min(100, int(progress)))
+    _TASK_STATUS["detail"] = detail
 
 
 def get_agy_status(force_refresh: bool = False) -> Dict[str, Any]:
@@ -321,6 +333,8 @@ def get_agent_status() -> Dict[str, Any]:
     tg_token = env_data.get("TELEGRAM_BOT_TOKEN", "")
     return {
         "installed": bot_exists,
+        "python_installed": bool(_find_python_exe(agent_dir)),
+        "python_path": _find_python_exe(agent_dir) or "",
         "agent_dir": str(agent_dir),
         "running": len(pids) > 0,
         "pids": pids,
@@ -431,16 +445,27 @@ def install_python_runtime(agent_dir: Optional[Path] = None) -> Tuple[bool, str]
     target_dir = Path(os.getenv("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Programs" / "Python" / "Python311"
 
     try:
+        _set_task(True, "Téléchargement de Python 3.11...", 5, "Connexion à python.org...")
         import httpx
         with httpx.Client(follow_redirects=True, timeout=120.0) as client:
             with client.stream("GET", url) as r:
                 r.raise_for_status()
+                total = int(r.headers.get("content-length", 0))
+                downloaded = 0
                 with open(installer_path, "wb") as f:
                     for chunk in r.iter_bytes(chunk_size=65536):
                         f.write(chunk)
+                        downloaded += len(chunk)
+                        if total > 0:
+                            pct = int(5 + (downloaded / total) * 45)
+                            mb_done = round(downloaded / (1024 * 1024), 1)
+                            mb_tot = round(total / (1024 * 1024), 1)
+                            _set_task(True, f"Téléchargement de Python 3.11 ({mb_done}/{mb_tot} MB)...", pct)
     except Exception as e:
-        return False, f"Failed to download Python 3.11: {e}"
+        _set_task(False)
+        return False, f"Échec téléchargement Python 3.11 : {e}"
 
+    _set_task(True, "Installation silencieuse de Python 3.11...", 60, str(target_dir))
     rc, out, err = _run_cmd_sync(
         [
             str(installer_path),
@@ -461,8 +486,32 @@ def install_python_runtime(agent_dir: Optional[Path] = None) -> Tuple[bool, str]
 
     py_exe = _find_python_exe(adir, prefer_windowless=False)
     if py_exe:
+        _set_task(True, "Python 3.11 installé !", 75, py_exe)
         return True, f"Python 3.11 installed successfully: {py_exe}"
+    _set_task(False)
     return False, f"Python installer exited with code {rc}: {err or out}"
+
+
+def _install_bot_dependencies(py_exe: str, agent_dir: Path) -> Tuple[bool, str]:
+    _set_task(True, "Installation des paquets du Bot Telegram...", 80, "python-telegram-bot, httpx, PyYAML...")
+    core_pkgs = [
+        "python-telegram-bot>=21.0,<23.0",
+        "httpx>=0.27.0",
+        "python-dotenv>=1.0.0",
+        "PyYAML>=6.0",
+        "requests>=2.31.0",
+        "psutil>=5.9.0",
+    ]
+    rc1, out1, err1 = _run_cmd_sync(
+        [py_exe, "-m", "pip", "install", "--quiet", *core_pkgs],
+        cwd=agent_dir,
+        timeout=180.0,
+    )
+    _set_task(True, "Finalisation des dépendances...", 92)
+    req_file = agent_dir / "requirements.txt"
+    if req_file.is_file():
+        _run_cmd_sync([py_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"], cwd=agent_dir, timeout=180.0)
+    return (rc1 == 0), (err1 or out1)
 
 
 def get_bot_logs(lines: int = 80) -> Dict[str, Any]:
@@ -491,13 +540,14 @@ def start_agent(_retried: bool = False) -> Dict[str, Any]:
     if not python_exe:
         ok_py, msg_py = install_python_runtime(agent_dir)
         if not ok_py:
+            _set_task(False)
             return {"ok": False, "error": msg_py}
         python_exe = _find_python_exe(agent_dir, prefer_windowless=False)
         if not python_exe:
+            _set_task(False)
             return {"ok": False, "error": "Python 3 introuvable après installation."}
-        req_file = agent_dir / "requirements.txt"
-        if req_file.is_file():
-            _run_cmd_sync([python_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"], cwd=agent_dir, timeout=240.0)
+        _install_bot_dependencies(python_exe, agent_dir)
+    _set_task(True, "Démarrage du Bot Telegram...", 96)
 
     log_dir = agent_dir / "tmp"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -523,14 +573,16 @@ def start_agent(_retried: bool = False) -> Dict[str, Any]:
     time.sleep(1.5)
     rc = proc.poll()
     if rc is not None:
-        tail = "\n".join(get_bot_logs(30).get("lines", []))
-        if ("ModuleNotFoundError" in tail or "No module named" in tail) and not _retried:
-            req_file = agent_dir / "requirements.txt"
-            if req_file.is_file():
-                _run_cmd_sync([python_exe, "-m", "pip", "install", "-r", str(req_file), "--quiet"], cwd=agent_dir, timeout=180.0)
-                return start_agent(_retried=True)
-        return {"ok": False, "error": f"Le bot s'est arrêté (code {rc}).", "logs": tail, "status": get_agent_status()}
+        tail_lines = get_bot_logs(40).get("lines", [])
+        tail = "\n".join(tail_lines)
+        if ("ModuleNotFoundError" in tail or "ImportError" in tail or "No module named" in tail) and not _retried:
+            _install_bot_dependencies(python_exe, agent_dir)
+            return start_agent(_retried=True)
+        _set_task(False)
+        last_err = next((ln for ln in reversed(tail_lines) if "Error" in ln or "Exception" in ln or ln.strip()), f"code {rc}")
+        return {"ok": False, "error": f"Arrêt du bot ({last_err[:120]})", "logs": tail, "status": get_agent_status()}
 
+    _set_task(False)
     return {"ok": True, "pid": proc.pid, "status": get_agent_status()}
 
 
@@ -554,10 +606,10 @@ def diagnose_and_fix_agent() -> Dict[str, Any]:
         fixes.append("Python 3.11 installé automatiquement")
         py = _find_python_exe(agent_dir, prefer_windowless=False)
 
-    rc_chk, _, _ = _run_cmd_sync([py, "-c", "import telegram, httpx, dotenv, psutil"], cwd=agent_dir, timeout=10.0)
-    if rc_chk != 0 and (agent_dir / "requirements.txt").is_file():
-        _run_cmd_sync([py, "-m", "pip", "install", "-r", str(agent_dir / "requirements.txt"), "--quiet"], cwd=agent_dir, timeout=180.0)
-        fixes.append("Dépendances Python réinstallées")
+    rc_chk, _, _ = _run_cmd_sync([py, "-c", "import telegram, httpx, dotenv, psutil, yaml"], cwd=agent_dir, timeout=10.0)
+    if rc_chk != 0:
+        _install_bot_dependencies(py, agent_dir)
+        fixes.append("Dépendances Python installées")
 
     # 3. Ensure agy CLI
     if not _find_agy():
@@ -575,8 +627,10 @@ def diagnose_and_fix_agent() -> Dict[str, Any]:
         if res.get("ok"):
             fixes.append("Bot Telegram redémarré")
         else:
+            _set_task(False)
             return {"ok": False, "fixes": fixes, "error": res.get("error", "Échec démarrage"), "logs": res.get("logs", "")}
 
+    _set_task(False)
     return {"ok": True, "fixes": fixes or ["Tout fonctionne correctement."], "status": get_agent_status()}
 
 

@@ -300,7 +300,7 @@ async function loadOverview(forceRefresh = false) {
   agBadge.textContent = agent.running ? t("status_running") : t("status_stopped");
   agBadge.className = `badge ${agent.running ? "ok" : "warn"}`;
   document.getElementById("ov-agent-ver").textContent = `${agent.agent_name || "KYRO"} v${agent.bot_version || "1.0.0"}`;
-  document.getElementById("ov-agent-model").textContent = `Model: ${agent.model || "auto"} • Mode: ${agent.mode || "auto-approve"}`;
+  document.getElementById("ov-agent-model").textContent = `Python: ${agent.python_installed ? "OK" : "Auto-install"} • Model: ${agent.model || "auto"}`;
 
   // Bridge status
   const port = cfg.bridge_port || 8765;
@@ -459,11 +459,38 @@ async function loadBotLogs() {
   document.getElementById("bot-logs-box").textContent = (res.lines || []).join("\n");
 }
 
+let _taskPollTimer = null;
+function startTaskPolling() {
+  if (_taskPollTimer) return;
+  const banner = document.getElementById("live-task-banner");
+  _taskPollTimer = setInterval(async () => {
+    try {
+      const st = await api("/api/local/task-status");
+      if (st.active) {
+        banner.classList.remove("hidden");
+        document.getElementById("live-task-step").textContent = st.step || "...";
+        document.getElementById("live-task-detail").textContent = st.detail || "";
+        document.getElementById("live-task-pct").textContent = `${st.progress || 0}%`;
+        document.getElementById("live-task-bar").style.width = `${st.progress || 0}%`;
+      } else {
+        banner.classList.add("hidden");
+        clearInterval(_taskPollTimer);
+        _taskPollTimer = null;
+      }
+    } catch (_) {}
+  }, 700);
+}
+
 async function runBotAction(ep) {
+  startTaskPolling();
   const res = await api(ep, "POST", {});
+  document.getElementById("live-task-banner").classList.add("hidden");
   if (res.ok === false) {
     toast(res.error || "Erreur");
-    if (res.logs) document.getElementById("bot-logs-box").textContent = res.logs;
+    if (res.logs) {
+      document.getElementById("bot-logs-box").textContent = res.logs;
+      switchTab("bot");
+    }
   } else {
     toast("OK");
   }
@@ -472,9 +499,12 @@ async function runBotAction(ep) {
 }
 
 async function runAutoFix() {
+  startTaskPolling();
   toast("Diagnostic & réparation en cours...");
   const res = await api("/api/local/bot/autofix", "POST", {});
+  document.getElementById("live-task-banner").classList.add("hidden");
   document.getElementById("bot-autofix-status").textContent = (res.fixes || []).join(" • ") + (res.error ? ` | Erreur: ${res.error}` : "");
+  if (res.logs) document.getElementById("bot-logs-box").textContent = res.logs;
   toast(res.ok ? "Réparation terminée !" : (res.error || "Erreur"));
   loadOverview();
   loadBotLogs();
@@ -642,8 +672,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("wiz-btn-google-login").addEventListener("click", () => startGoogleLoginWithPoll("wiz-s2-status"));
   document.getElementById("wiz-btn-install-agent").addEventListener("click", async () => {
+    startTaskPolling();
     const log = document.getElementById("wiz-s3-log"); log.classList.remove("hidden"); log.textContent = "Installation des dépendances...";
     const r = await api("/api/local/agent/install-update", "POST", {}); log.textContent = r.output || "OK";
+    document.getElementById("live-task-banner").classList.add("hidden");
     await loadOverview(true); renderWizardStep();
   });
   document.getElementById("wiz-btn-test-tg").addEventListener("click", async () => {
@@ -684,7 +716,7 @@ document.addEventListener("DOMContentLoaded", () => {
     toast(t("saved_toast")); loadOverview();
   });
   document.getElementById("btn-check-bot-upd").addEventListener("click", async () => { const b = document.getElementById("update-console"); b.classList.remove("hidden"); b.textContent = JSON.stringify(await api("/api/local/agent/check-updates"), null, 2); });
-  document.getElementById("btn-update-bot").addEventListener("click", async () => { const b = document.getElementById("update-console"); b.classList.remove("hidden"); b.textContent = "Mise à jour..."; b.textContent = (await api("/api/local/agent/install-update", "POST", {})).output; loadOverview(); });
+  document.getElementById("btn-update-bot").addEventListener("click", async () => { startTaskPolling(); const b = document.getElementById("update-console"); b.classList.remove("hidden"); b.textContent = "Mise à jour..."; b.textContent = (await api("/api/local/agent/install-update", "POST", {})).output; document.getElementById("live-task-banner").classList.add("hidden"); loadOverview(); });
 
   const syncIso = async (pc, ws, pcc) => { renderFolders(await api("/api/local/isolation", "POST", { pc_access_enabled: pc, allow_exec_workspace: ws, allow_exec_pc: pcc })); toast(t("saved_toast")); };
   ["iso-pc-access", "iso-exec-ws", "iso-exec-pc"].forEach(id => document.getElementById(id).addEventListener("change", () => syncIso(document.getElementById("iso-pc-access").checked, document.getElementById("iso-exec-ws").checked, document.getElementById("iso-exec-pc").checked)));

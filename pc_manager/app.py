@@ -57,6 +57,7 @@ from pc_manager.system_ops import (
     get_bot_logs,
     get_folders_state,
     get_network_status,
+    get_runtime_task_status,
     get_scheduled_tasks,
     get_usage_analytics,
     install_agy_cli,
@@ -239,6 +240,12 @@ def local_telegram_test(payload: Dict[str, str], request: Request):
 def local_telegram_detect_id(payload: Dict[str, str], request: Request):
     _require_localhost(request)
     return detect_telegram_chat_id(payload.get("token", ""))
+
+
+@app.get("/api/local/task-status")
+def local_task_status(request: Request):
+    _require_localhost(request)
+    return get_runtime_task_status()
 
 
 @app.get("/api/local/bot/logs")
