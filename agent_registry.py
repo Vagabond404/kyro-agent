@@ -56,7 +56,7 @@ DEFAULT_SEED_AGENTS: List[Dict[str, Any]] = [
         "name": "recherche",
         "display_name": "🔍 Research & Documentation",
         "description": "Expert in web exploration, document analysis, and factual synthesis.",
-        "model": "gemini-3.8-flash",
+        "model": "gemini-4-neon-medium",
         "tools": ["search_web", "read_url_content", "view_file"],
         "enabled": True,
         "instructions": (
@@ -70,7 +70,7 @@ DEFAULT_SEED_AGENTS: List[Dict[str, Any]] = [
         "name": "code",
         "display_name": "💻 Code & Execution",
         "description": "Specialist in software engineering, rapid implementation, refactoring, and automated testing.",
-        "model": "gemini-4-hydrogen",
+        "model": "gemini-4-hydrogen-medium",
         "tools": [
             "run_command",
             "view_file",
@@ -91,7 +91,7 @@ DEFAULT_SEED_AGENTS: List[Dict[str, Any]] = [
         "name": "maker_3d",
         "display_name": "📐 3D, Electronics & Maker",
         "description": "Specialist in 3D modeling (OpenSCAD, STL), Arduino, ESP32, and maker prototyping.",
-        "model": "gemini-3.8-flash",
+        "model": "gemini-4-neon-medium",
         "tools": [
             "run_command",
             "view_file",

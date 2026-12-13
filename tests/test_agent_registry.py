@@ -90,7 +90,7 @@ def test_export_and_import_agent_file(temp_registry):
     assert ok is True
     assert imported is not None
     assert imported["name"] == "maker_3d"
-    assert imported["display_name"] == "📐 3D, Électronique & Maker"
+    assert imported["display_name"] == "📐 3D, Electronics & Maker"
 
     shutil.rmtree(temp_dir2, ignore_errors=True)
 
@@ -105,11 +105,11 @@ def test_export_all_zip(temp_registry):
 
 def test_orchestrator_subagents_prompt(temp_registry):
     prompt = temp_registry.get_orchestrator_subagents_prompt()
-    assert "[ÉQUIPE DE SOUS-AGENTS SPÉCIALISÉS (ORCHESTRATION)]" in prompt
+    assert "[SPECIALIZED SUBAGENT TEAM & ORCHESTRATION]" in prompt
     assert "recherche" in prompt
     assert "code" in prompt
     assert "maker_3d" in prompt
-    assert "RÈGLES D'ORCHESTRATION STRICTES" in prompt
+    assert "STRICT ORCHESTRATION & SWARM RULES:" in prompt
 
 
 def test_migrate_from_custom_experts(temp_registry):

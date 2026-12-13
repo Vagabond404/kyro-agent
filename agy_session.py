@@ -149,6 +149,10 @@ class AgySession:
         self._current_model: str = ""
         self._current_mode: str = "auto-approve"
         self._current_effort: str = "auto"
+        self._current_sandbox: bool = False
+        self._current_agent_profile: str = ""
+        self._current_remote_control: bool = False
+        self._current_extra_dirs: Tuple[str, ...] = ()
         self._current_workspace: Path = default_workspace or config.WORKSPACE_DIR
         self._active_conversation_id: Optional[str] = None
         self._has_active_session: bool = False
@@ -215,6 +219,11 @@ class AgySession:
             model = "gemini-4-hydrogen-medium"
         mode = settings.get("mode", "auto-approve")
         effort = settings.get("effort", "auto")
+        sandbox = bool(settings.get("sandbox", False))
+        agent_profile = str(settings.get("agent_profile") or "").strip()
+        remote_control = bool(settings.get("remote_control", False))
+        raw_extra_dirs = settings.get("extra_dirs") or []
+        extra_dirs = tuple(str(d).strip() for d in raw_extra_dirs if str(d).strip())
         ws_dir = Path(settings.get("workspace_dir", str(config.WORKSPACE_DIR)))
 
         needs_restart = (
@@ -223,6 +232,11 @@ class AgySession:
             or not self.is_alive
             or (self._current_model and self._current_model != model)
             or (self._current_mode and self._current_mode != mode)
+            or (self._current_effort != effort)
+            or (self._current_sandbox != sandbox)
+            or (self._current_agent_profile != agent_profile)
+            or (self._current_remote_control != remote_control)
+            or (self._current_extra_dirs != extra_dirs)
             or (self._current_workspace and self._current_workspace != ws_dir)
         )
 
@@ -257,11 +271,25 @@ class AgySession:
         else:
             cmd.extend(["--mode", "accept-edits"])
 
-        if settings.get("sandbox", False):
+        if sandbox:
             cmd.append("--sandbox")
 
-        if effort and effort != "auto" and effort in ("low", "medium", "high", "xhigh", "max"):
+        if effort and effort != "auto" and effort in ("none", "low", "medium", "high", "xhigh", "max"):
             cmd.extend(["--effort", effort])
+
+        if agent_profile:
+            cmd.extend(["--agent", agent_profile])
+
+        if remote_control:
+            cmd.append("--remote-control")
+
+        for ed in extra_dirs:
+            try:
+                ed_path = Path(ed)
+                if ed_path.exists():
+                    cmd.extend(["--add-dir", str(ed_path.resolve())])
+            except Exception:
+                continue
 
         if self._active_conversation_id:
             cmd.extend(["--conversation", self._active_conversation_id])
@@ -295,6 +323,10 @@ class AgySession:
             self._current_model = model
             self._current_mode = mode
             self._current_effort = effort
+            self._current_sandbox = sandbox
+            self._current_agent_profile = agent_profile
+            self._current_remote_control = remote_control
+            self._current_extra_dirs = extra_dirs
             self._current_workspace = ws
             self._stderr_buffer = []
 
@@ -454,8 +486,30 @@ class AgySession:
     ) -> Tuple[str, bool, bool]:
         """
         Execute one prompt turn on the persistent agy process.
+        Automatically rotates Google accounts on quota exhaustion if a pool is configured.
         Returns: (final_response_text, is_success, is_quota_error)
         """
+        for attempt in range(3):
+            res_text, ok, is_quota = await self._execute_turn_locked(
+                prompt, settings, on_update=on_update,
+                on_tool_call=on_tool_call, on_tool_result=on_tool_result,
+                timeout=timeout, allow_account_rotation=(attempt < 2),
+            )
+            if res_text == "__KYRO_GOOGLE_ROTATED__":
+                continue
+            return (res_text, ok, is_quota)
+        return ("Quota exhausted across available Google accounts.", False, True)
+
+    async def _execute_turn_locked(
+        self,
+        prompt: str,
+        settings: dict,
+        on_update: Optional[Callable] = None,
+        on_tool_call: Optional[Callable] = None,
+        on_tool_result: Optional[Callable] = None,
+        timeout: float = 600.0,
+        allow_account_rotation: bool = True,
+    ) -> Tuple[str, bool, bool]:
         async with self._lock:
             self._turn_in_progress = True
             self._is_aborted = False
@@ -676,6 +730,18 @@ class AgySession:
                             elif status == "ERROR":
                                 err = res.get("error", "")
                                 if is_quota_error(err):
+                                    # Attempt seamless Google account rotation before failing over models
+                                    if allow_account_rotation:
+                                        try:
+                                            from google_pool import rotate_to_next_account
+                                            rotated, new_email = rotate_to_next_account()
+                                            if rotated:
+                                                logger.info(f"Seamless Google account failover -> {new_email}. Restarting warm session...")
+                                                await self._stop_process()
+                                                self._needs_restart = True
+                                                return ("__KYRO_GOOGLE_ROTATED__", False, True)
+                                        except Exception as rot_e:
+                                            logger.debug(f"Google account rotation skipped: {rot_e}")
                                     # Clear active conversation id on quota failure so fallback model doesn't inherit a corrupted trajectory
                                     self._active_conversation_id = None
                                     return (err, False, True)
@@ -734,6 +800,7 @@ class AgySession:
 
                 final_text = final_response or "".join(accumulated_text).strip()
                 if got_success or final_text:
+                    self._rotated_this_turn = False
                     self._has_active_session = True
                     return (final_text or "✅ Action completed successfully.", True, False)
 
@@ -743,6 +810,17 @@ class AgySession:
                 stderr_text = "\n".join(self._stderr_buffer).strip()
                 err_msg = stderr_text or "The agy process stopped without response."
                 if is_quota_error(err_msg):
+                    if allow_account_rotation:
+                        try:
+                            from google_pool import rotate_to_next_account
+                            rotated, new_email = rotate_to_next_account()
+                            if rotated:
+                                logger.info(f"Seamless Google account failover (stderr) -> {new_email}. Retrying...")
+                                await self._stop_process()
+                                self._needs_restart = True
+                                return ("__KYRO_GOOGLE_ROTATED__", False, True)
+                        except Exception:
+                            pass
                     self._active_conversation_id = None
                     return (err_msg, False, True)
                 if is_safety_error(err_msg):

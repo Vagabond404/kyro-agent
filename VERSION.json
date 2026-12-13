@@ -1,7 +1,10 @@
 {
-  "bot_version": "5.4.0",
-  "min_agy_version": "1.5.20",
-  "repository": "https://github.com/Vagabond404/antigravity-telegram-bot.git",
+  "project_name": "KYRO",
+  "tagline": "Autonomous AI Agent & Mesh Control Center",
+  "bot_version": "1.0.0",
+  "release_channel": "V1.0",
+  "min_agy_version": "1.5.30",
+  "repository": "https://github.com/Vagabond404/kyro-agent.git",
   "branch": "main",
-  "changelog": "Antigravity Telegram Agent v5.4.0: Updated full system for Antigravity CLI v1.5.20 (Orchestrator Carbon/Argon/Neon, Gemini 4 Neon/Hydrogen/Carbon, Claude 5.5, run_workflow); fixed Telegram split-message aggregation so long multi-part messages are combined into a single AI turn; added inline & slash prompt commands (/drill_me, /verify, /qa, /review, /debug, /security, /spec, /research, /ponytail, /swarm, etc.)."
+  "changelog": "KYRO v1.0.0 (Official V1 Release — all prior 0.x/5.x builds were Beta): Multi-account Google OAuth pool with seamless quota failover, KYRO Control PC desktop app (Tasks & Background Processes, Usage & Quotas, Setup Wizard, Tailscale/LAN Bridge), Remote Server Control API, Windows universal installer & standalone EXE."
 }

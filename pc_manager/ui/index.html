@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KYRO — Agent & Mesh Control Center</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">KYRO</div>
+          <div class="brand-sub" data-i18n="app_subtitle">Agent & Mesh Control</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span data-i18n="nav_overview">Vue d'ensemble</span>
+        </button>
+        <button class="nav-item" data-tab="wizard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          <span data-i18n="nav_wizard">Assistant Setup</span>
+        </button>
+        <button class="nav-item" data-tab="agent">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+          <span data-i18n="nav_agent">Agent & Mises à jour</span>
+        </button>
+        <button class="nav-item" data-tab="folders">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span data-i18n="nav_folders">Dossiers autorisés</span>
+        </button>
+        <button class="nav-item" data-tab="extensions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          <span data-i18n="nav_extensions">MCP & Skills</span>
+        </button>
+        <button class="nav-item" data-tab="bridge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          <span data-i18n="nav_bridge">Antenne Réseau</span>
+        </button>
+        <button class="nav-item" data-tab="servers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          <span data-i18n="nav_servers">Serveurs Distants</span>
+        </button>
+        <button class="nav-item" data-tab="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span data-i18n="nav_tasks">Tâches & Usage</span>
+        </button>
+        <button class="nav-item" data-tab="files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span data-i18n="nav_files">Explorateur Agent</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span data-i18n="nav_settings">Paramètres</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pills">
+          <div class="pill" id="pill-bridge">
+            <span class="dot"></span>
+            <span data-i18n="pill_bridge">Antenne</span>
+          </div>
+          <div class="pill" id="pill-ts">
+            <span class="dot"></span>
+            <span>Tailscale</span>
+          </div>
+        </div>
+        <div class="lang-switch">
+          <button class="lang-btn active" data-lang="fr">FR</button>
+          <button class="lang-btn" data-lang="en">EN</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title" data-i18n="nav_overview">Vue d'ensemble</h1>
+          <p class="subtitle" id="host-summary">...</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost" id="btn-refresh">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span data-i18n="btn_refresh">Actualiser</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="cards-grid cols-3">
+          <div class="card stat-card">
+            <div class="card-head">
+              <span class="card-label">Antigravity CLI (agy)</span>
+              <span class="badge" id="ov-agy-badge">...</span>
+            </div>
+            <div class="stat-value" id="ov-agy-ver">—</div>
+            <div class="stat-meta" id="ov-agy-path">—</div>
+            <div class="card-actions">
+              <button class="btn btn-primary btn-sm" id="ov-btn-agy-update" data-i18n="btn_update_cli">Mettre à jour CLI</button>
+            </div>
+          </div>
+
+          <div class="card stat-card">
+            <div class="card-head">
+              <span class="card-label" data-i18n="card_local_agent">Agent IA Local (X96)</span>
+              <span class="badge" id="ov-agent-badge">...</span>
+            </div>
+            <div class="stat-value" id="ov-agent-ver">—</div>
+            <div class="stat-meta" id="ov-agent-model">—</div>
+            <div class="card-actions">
+              <button class="btn btn-success btn-sm" id="ov-btn-agent-start" data-i18n="btn_start">Démarrer</button>
+              <button class="btn btn-danger btn-sm" id="ov-btn-agent-stop" data-i18n="btn_stop">Arrêter</button>
+            </div>
+          </div>
+
+          <div class="card stat-card">
+            <div class="card-head">
+              <span class="card-label" data-i18n="card_bridge">Antenne Réseau (Bridge)</span>
+              <span class="badge" id="ov-bridge-badge">...</span>
+            </div>
+            <div class="stat-value" id="ov-ts-ip">—</div>
+            <div class="stat-meta" id="ov-lan-ip">—</div>
+            <div class="card-actions">
+              <button class="btn btn-ghost btn-sm" onclick="switchTab('bridge')" data-i18n="btn_configure">Configurer</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3 data-i18n="quotas_title">Quotas Antigravity en temps réel</h3>
+            <span class="muted" id="ov-quotas-sub">agy usage</span>
+          </div>
+          <div id="quotas-list" class="quotas-grid"></div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3 data-i18n="recent_audit_title">Activité récente de l'antenne</h3>
+            <button class="btn btn-ghost btn-sm" onclick="switchTab('bridge')" data-i18n="btn_view_all">Tout voir</button>
+          </div>
+          <div id="ov-audit-preview" class="audit-mini"></div>
+        </div>
+      </section>
+
+      <!-- TAB 1B: SETUP WIZARD -->
+      <section class="tab-panel" id="tab-wizard">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3>1. <span data-i18n="wiz_google_title">Pool de Comptes Google (Rotation Auto)</span></h3>
+              <span class="badge" id="wiz-google-badge">—</span>
+            </div>
+            <p class="muted small mt-12" data-i18n="wiz_google_desc">Ajoutez plusieurs comptes Google : si un compte atteint sa limite, KYRO bascule automatiquement sur le suivant sans perdre vos fichiers ni votre conversation.</p>
+            <label class="switch-row mt-12">
+              <span data-i18n="lbl_auto_rotate">Rotation automatique sur quota épuisé</span>
+              <input type="checkbox" class="toggle" id="google-auto-rotate" />
+            </label>
+            <div class="row gap-8 mt-12">
+              <button class="btn btn-primary btn-sm" id="btn-google-add" data-i18n="btn_google_add">+ Ajouter un compte Google</button>
+              <button class="btn btn-success btn-sm" id="btn-google-capture" data-i18n="btn_google_capture">Capturer le compte connecté</button>
+              <button class="btn btn-ghost btn-sm" id="btn-google-refresh-q" data-i18n="btn_refresh_quotas">Actualiser Quotas</button>
+            </div>
+            <div id="google-pool-list" class="list-stack mt-12"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>2. <span data-i18n="wiz_creds_title">Bot Telegram & Clés API</span></h3>
+              <span class="badge" id="wiz-tg-badge">—</span>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span data-i18n="lbl_tg_token">Token Bot Telegram (@BotFather)</span>
+                <div class="row gap-8">
+                  <input type="password" id="wiz-tg-token" class="flex-1" placeholder="123456:ABC-DEF..." />
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-test-tg" data-i18n="btn_test">Tester</button>
+                </div>
+              </label>
+              <label>
+                <span data-i18n="lbl_admin_id">ID Utilisateur Admin Telegram (@userinfobot)</span>
+                <input type="text" id="wiz-admin-id" placeholder="123456789" />
+              </label>
+              <label>
+                <span>Gemini API Key (optionnel)</span>
+                <input type="password" id="wiz-gemini-key" placeholder="AIza..." />
+              </label>
+              <label>
+                <span>OpenRouter / GitHub / Firecrawl (optionnel)</span>
+                <div class="row gap-8">
+                  <input type="password" id="wiz-openrouter-key" class="flex-1" placeholder="OpenRouter Key" />
+                  <input type="password" id="wiz-github-key" class="flex-1" placeholder="GitHub PAT" />
+                </div>
+              </label>
+              <button type="button" class="btn btn-primary" id="btn-save-wiz-creds" data-i18n="btn_save_creds">Enregistrer les identifiants</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3>3. <span data-i18n="wiz_iso_title">Isolation & Accès au PC</span></h3>
+            <button class="btn btn-success btn-sm" id="btn-finish-wizard" data-i18n="btn_finish_wizard">Terminer le Setup</button>
+          </div>
+          <p class="muted small mt-12" data-i18n="wiz_iso_desc">Par défaut, l'agent travaille uniquement dans son propre espace isolé sans toucher à vos fichiers PC.</p>
+          <div class="cards-grid cols-3 mt-12">
+            <label class="switch-row">
+              <div>
+                <strong data-i18n="lbl_pc_access">Accès aux dossiers PC choisis</strong>
+                <div class="muted small" data-i18n="lbl_pc_access_sub">Partager des dossiers spécifiques</div>
+              </div>
+              <input type="checkbox" class="toggle" id="wiz-pc-access" />
+            </label>
+            <label class="switch-row">
+              <div>
+                <strong data-i18n="lbl_exec_ws">Commandes dans l'espace Agent</strong>
+                <div class="muted small" data-i18n="lbl_exec_ws_sub">Environnement isolé de l'IA</div>
+              </div>
+              <input type="checkbox" class="toggle" id="wiz-exec-ws" />
+            </label>
+            <label class="switch-row">
+              <div>
+                <strong data-i18n="lbl_exec_pc">Commandes sur le PC (hors espace)</strong>
+                <div class="muted small warn-text" data-i18n="lbl_exec_pc_sub">Uniquement si vous l'autorisez</div>
+              </div>
+              <input type="checkbox" class="toggle" id="wiz-exec-pc" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AGENT & UPDATES -->
+      <section class="tab-panel" id="tab-agent">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="install_update_title">Installation & Mises à jour</h3>
+            </div>
+            <div class="stack gap-12">
+              <div class="info-row">
+                <span>Antigravity CLI (<code>agy</code>)</span>
+                <strong id="ag-cli-ver">—</strong>
+              </div>
+              <div class="row gap-8">
+                <button class="btn btn-primary" id="btn-install-agy" data-i18n="btn_install_agy">Installer / Réparer CLI</button>
+                <button class="btn btn-ghost" id="btn-update-agy" data-i18n="btn_update_cli">Mettre à jour CLI</button>
+              </div>
+              <hr class="divider"/>
+              <div class="info-row">
+                <span>X96-Agent (Bot)</span>
+                <strong id="ag-bot-ver">—</strong>
+              </div>
+              <div class="row gap-8">
+                <button class="btn btn-ghost" id="btn-check-bot-upd" data-i18n="btn_check_updates">Vérifier mises à jour</button>
+                <button class="btn btn-primary" id="btn-update-bot" data-i18n="btn_install_update_bot">Installer / Mettre à jour Agent</button>
+              </div>
+              <div id="update-console" class="console-box hidden"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="agent_config_title">Configuration de l'Agent Local</h3>
+              <div class="row gap-8">
+                <button class="btn btn-success btn-sm" id="ag-btn-start" data-i18n="btn_start">Démarrer</button>
+                <button class="btn btn-ghost btn-sm" id="ag-btn-restart" data-i18n="btn_restart">Redémarrer</button>
+                <button class="btn btn-danger btn-sm" id="ag-btn-stop" data-i18n="btn_stop">Arrêter</button>
+              </div>
+            </div>
+            <form id="agent-config-form" class="form-grid">
+              <label>
+                <span data-i18n="lbl_agent_name">Nom de l'agent</span>
+                <input type="text" id="cfg-agent-name" placeholder="KYRO" />
+              </label>
+              <label>
+                <span data-i18n="lbl_tg_token">Token Bot Telegram</span>
+                <input type="password" id="cfg-tg-token" placeholder="123456:ABC-DEF..." />
+              </label>
+              <label>
+                <span data-i18n="lbl_admin_id">ID Utilisateur Admin Telegram</span>
+                <input type="text" id="cfg-admin-id" placeholder="123456789" />
+              </label>
+              <label>
+                <span data-i18n="lbl_model">Modèle par défaut</span>
+                <select id="cfg-model">
+                  <option value="auto">auto (Smart Router)</option>
+                  <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
+                  <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
+                  <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
+                  <option value="gemini-pro-orchestrator">Orchestrator (Carbon)</option>
+                  <option value="gemini-pro-orchestrator-neon">Orchestrator (Neon)</option>
+                  <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="lbl_mode">Mode d'exécution</span>
+                <select id="cfg-mode">
+                  <option value="auto-approve">auto-approve</option>
+                  <option value="accept-edits">accept-edits</option>
+                  <option value="plan">plan (Read-only)</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="lbl_effort">Effort de raisonnement</span>
+                <select id="cfg-effort">
+                  <option value="auto">auto</option>
+                  <option value="none">none</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                  <option value="xhigh">xhigh</option>
+                  <option value="max">max</option>
+                </select>
+              </label>
+              <label class="switch-row">
+                <span data-i18n="lbl_sandbox">Mode Sandbox CLI</span>
+                <input type="checkbox" class="toggle" id="cfg-sandbox" />
+              </label>
+              <button type="submit" class="btn btn-primary" data-i18n="btn_save">Enregistrer</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ALLOWED FOLDERS -->
+      <section class="tab-panel" id="tab-folders">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 data-i18n="iso_ws_title">Espace isolé de l'Agent (Bac à sable)</h3>
+              <p class="muted small" data-i18n="iso_ws_desc">L'agent IA possède son propre répertoire dédié pour ne pas toucher au reste de votre PC.</p>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btn-pick-agent-ws" data-i18n="btn_change_ws">Changer l'espace</button>
+          </div>
+          <div class="info-box mt-12">
+            <code id="iso-agent-ws">—</code>
+          </div>
+          <div class="cards-grid cols-3 mt-12">
+            <label class="switch-row">
+              <span data-i18n="lbl_pc_access">Accès aux dossiers PC choisis</span>
+              <input type="checkbox" class="toggle" id="iso-pc-access" />
+            </label>
+            <label class="switch-row">
+              <span data-i18n="lbl_exec_ws">Commandes dans l'espace Agent</span>
+              <input type="checkbox" class="toggle" id="iso-exec-ws" />
+            </label>
+            <label class="switch-row">
+              <span data-i18n="lbl_exec_pc">Commandes sur le PC</span>
+              <input type="checkbox" class="toggle" id="iso-exec-pc" />
+            </label>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <div>
+              <h3 data-i18n="folders_title">Dossiers du PC autorisés</h3>
+              <p class="muted" data-i18n="folders_desc">Ajoutez ici les dossiers de votre PC auxquels l'agent (local & distant) a le droit d'accéder.</p>
+            </div>
+            <button class="btn btn-primary" id="btn-pick-folder">
+              <span data-i18n="btn_add_folder">+ Ajouter un dossier PC</span>
+            </button>
+          </div>
+          <div class="row gap-8 mt-12">
+            <input type="text" id="manual-folder-input" class="flex-1" placeholder="C:\Users\...\Projects" />
+            <button class="btn btn-ghost" id="btn-add-folder-manual" data-i18n="btn_add">Ajouter</button>
+          </div>
+          <div id="folders-list" class="list-stack mt-20"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MCP & SKILLS -->
+      <section class="tab-panel" id="tab-extensions">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="mcp_title">Serveurs MCP</h3>
+              <button class="btn btn-primary btn-sm" id="btn-open-mcp-modal" data-i18n="btn_add_mcp">+ Ajouter MCP</button>
+            </div>
+            <div id="mcp-list" class="list-stack mt-12"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="skills_title">Skills installés</h3>
+              <input type="text" id="skills-search" class="search-sm" placeholder="Filtrer..." />
+            </div>
+            <div id="skills-list" class="list-stack mt-12 scroll-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: REMOTE BRIDGE (ANTENNA) -->
+      <section class="tab-panel" id="tab-bridge">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="bridge_conn_title">Connexion Antenne (Tailscale / LAN)</h3>
+              <label class="switch-row compact">
+                <span data-i18n="lbl_active">Actif</span>
+                <input type="checkbox" class="toggle" id="br-enabled" />
+              </label>
+            </div>
+            <div class="stack gap-12 mt-12">
+              <div class="info-box">
+                <div class="muted small" data-i18n="lbl_ts_endpoint">Adresse Tailscale (Recommandé)</div>
+                <div class="copy-row">
+                  <code id="br-ts-url">—</code>
+                  <button class="btn btn-ghost btn-xs" onclick="copyText('br-ts-url')" data-i18n="btn_copy">Copier</button>
+                </div>
+              </div>
+              <div class="info-box">
+                <div class="muted small" data-i18n="lbl_lan_endpoint">Adresse Réseau Local (LAN)</div>
+                <div class="copy-row">
+                  <code id="br-lan-url">—</code>
+                  <button class="btn btn-ghost btn-xs" onclick="copyText('br-lan-url')" data-i18n="btn_copy">Copier</button>
+                </div>
+              </div>
+              <div class="info-box">
+                <div class="muted small" data-i18n="lbl_pair_token">Token d'appairage (Bearer)</div>
+                <div class="copy-row">
+                  <code id="br-token" class="blur-token">••••••••••••</code>
+                  <button class="btn btn-ghost btn-xs" id="btn-toggle-token" data-i18n="btn_show">Voir</button>
+                  <button class="btn btn-ghost btn-xs" id="btn-copy-token" data-i18n="btn_copy">Copier</button>
+                  <button class="btn btn-danger btn-xs" id="btn-regen-token" data-i18n="btn_regen">Régénérer</button>
+                </div>
+              </div>
+              <div class="info-box highlight">
+                <div class="muted small" data-i18n="lbl_server_cmd">Commande à lancer sur votre serveur IA distant :</div>
+                <div class="copy-row">
+                  <code id="br-pair-cmd">—</code>
+                  <button class="btn btn-primary btn-xs" id="btn-copy-pair-cmd" data-i18n="btn_copy">Copier</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="bridge_perms_title">Permissions de l'agent distant</h3>
+              <button class="btn btn-primary btn-sm" id="btn-save-perms" data-i18n="btn_save">Enregistrer</button>
+            </div>
+            <div class="stack gap-12 mt-12">
+              <label class="switch-row">
+                <div>
+                  <strong data-i18n="perm_read">Lire les fichiers & lister les dossiers</strong>
+                  <div class="muted small" data-i18n="perm_read_sub">Limité aux dossiers autorisés</div>
+                </div>
+                <input type="checkbox" class="toggle" id="perm-read" />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <strong data-i18n="perm_write">Créer & modifier des fichiers</strong>
+                  <div class="muted small" data-i18n="perm_write_sub">Limité aux dossiers autorisés</div>
+                </div>
+                <input type="checkbox" class="toggle" id="perm-write" />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <strong data-i18n="perm_delete">Supprimer des fichiers / dossiers</strong>
+                  <div class="muted small warn-text" data-i18n="perm_delete_sub">Action sensible — désactivé par défaut</div>
+                </div>
+                <input type="checkbox" class="toggle" id="perm-delete" />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <strong data-i18n="perm_exec">Exécuter des commandes terminal</strong>
+                  <div class="muted small" data-i18n="perm_exec_sub">Dans les dossiers autorisés uniquement</div>
+                </div>
+                <input type="checkbox" class="toggle" id="perm-exec" />
+              </label>
+              <label>
+                <span data-i18n="lbl_exec_policy">Politique d'exécution des commandes</span>
+                <select id="perm-exec-policy">
+                  <option value="whitelist" data-i18n="pol_whitelist">Liste blanche stricte (Recommandé)</option>
+                  <option value="blocklist" data-i18n="pol_blocklist">Liste noire (Bloquer commandes dangereuses)</option>
+                  <option value="full" data-i18n="pol_full">Accès complet (dans dossiers autorisés)</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="lbl_cmd_list">Liste blanche / noire (séparée par des virgules)</span>
+                <textarea id="perm-cmd-list" rows="2"></textarea>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <div>
+              <h3 data-i18n="wh_title">Webhook Notifications Telegram (Sans Agent IA)</h3>
+              <p class="muted small" data-i18n="wh_desc">Permet à vos scripts externes (Python, cron, etc.) d'envoyer des alertes Telegram via ce bot sans consommer de tokens IA.</p>
+            </div>
+            <label class="switch-row compact">
+              <span data-i18n="lbl_active">Actif</span>
+              <input type="checkbox" class="toggle" id="wh-enabled" />
+            </label>
+          </div>
+          <div class="cards-grid cols-2 mt-12">
+            <div class="info-box">
+              <div class="muted small">URL Webhook (POST)</div>
+              <div class="copy-row">
+                <code id="wh-url">—</code>
+                <button class="btn btn-ghost btn-xs" onclick="copyText('wh-url')" data-i18n="btn_copy">Copier</button>
+              </div>
+            </div>
+            <div class="info-box">
+              <div class="muted small">Token Webhook (Bearer / X-Webhook-Token)</div>
+              <div class="copy-row">
+                <code id="wh-token" class="blur-token">••••••</code>
+                <button class="btn btn-ghost btn-xs" id="btn-wh-toggle" data-i18n="btn_show">Voir</button>
+                <button class="btn btn-ghost btn-xs" onclick="copyText('wh-token')" data-i18n="btn_copy">Copier</button>
+                <button class="btn btn-danger btn-xs" id="btn-wh-regen" data-i18n="btn_regen">Régénérer</button>
+              </div>
+            </div>
+          </div>
+          <div class="info-box highlight mt-12">
+            <div class="row" style="justify-content:space-between">
+              <span class="muted small" data-i18n="wh_example">Exemple Python :</span>
+              <button class="btn btn-primary btn-xs" id="btn-wh-test" data-i18n="wh_btn_test">Envoyer un test Telegram</button>
+            </div>
+            <div class="copy-row"><code id="wh-python-snippet">—</code></div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3 data-i18n="audit_title">Journal d'audit en direct</h3>
+            <button class="btn btn-ghost btn-sm" id="btn-clear-audit" data-i18n="btn_clear">Vider</button>
+          </div>
+          <div id="audit-table" class="audit-list mt-12"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5B: REMOTE SERVERS -->
+      <section class="tab-panel" id="tab-servers">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="srv_add_title">Connecter un Serveur Agent Distant</h3>
+            </div>
+            <p class="muted small mt-12" data-i18n="srv_add_desc">Lancez <code>python kyro_server_api.py</code> sur votre serveur (via Tailscale ou LAN) puis ajoutez-le ici.</p>
+            <div class="form-grid">
+              <label>
+                <span data-i18n="lbl_name">Nom / Alias</span>
+                <input type="text" id="srv-alias" placeholder="atlas-server" />
+              </label>
+              <label>
+                <span>URL (Tailscale / LAN)</span>
+                <input type="text" id="srv-url" placeholder="http://100.73.67.125:8766" />
+              </label>
+              <label>
+                <span data-i18n="lbl_pair_token">Token Serveur</span>
+                <input type="password" id="srv-token" placeholder="Bearer token..." />
+              </label>
+              <button type="button" class="btn btn-primary" id="btn-srv-add" data-i18n="btn_add">Ajouter</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="srv_list_title">Serveurs enregistrés</h3>
+              <button class="btn btn-ghost btn-sm" id="btn-srv-refresh" data-i18n="btn_refresh">Actualiser</button>
+            </div>
+            <div id="servers-list" class="list-stack mt-12"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20 hidden" id="srv-detail-card">
+          <div class="card-head">
+            <h3 id="srv-detail-title">Serveur</h3>
+            <div class="row gap-8">
+              <button class="btn btn-success btn-sm" id="srv-btn-start" data-i18n="btn_start">Démarrer</button>
+              <button class="btn btn-ghost btn-sm" id="srv-btn-restart" data-i18n="btn_restart">Redémarrer</button>
+              <button class="btn btn-danger btn-sm" id="srv-btn-stop" data-i18n="btn_stop">Arrêter</button>
+              <button class="btn btn-primary btn-sm" id="srv-btn-update" data-i18n="btn_update_srv">Mettre à jour</button>
+              <button class="btn btn-ghost btn-sm" id="srv-btn-pair-pc" data-i18n="btn_pair_pc">Appairer ce PC</button>
+            </div>
+          </div>
+          <div id="srv-detail-stats" class="cards-grid cols-3 mt-12"></div>
+          <div class="console-box mt-12" id="srv-logs-box">Logs...</div>
+        </div>
+      </section>
+
+      <!-- TAB 5C: TASKS & USAGE -->
+      <section class="tab-panel" id="tab-tasks">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="tasks_sched_title">Tâches automatiques planifiées</h3>
+              <button class="btn btn-ghost btn-sm" id="btn-tasks-refresh" data-i18n="btn_refresh">Actualiser</button>
+            </div>
+            <div id="sched-tasks-list" class="list-stack mt-12 scroll-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="tasks_bg_title">Processus & Tâches de fond</h3>
+            </div>
+            <div id="bg-procs-list" class="list-stack mt-12 scroll-list"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3 data-i18n="usage_accounts_title">Quotas par Compte Google</h3>
+            <button class="btn btn-ghost btn-sm" id="btn-tasks-refresh-q" data-i18n="btn_refresh_quotas">Actualiser tous les quotas</button>
+          </div>
+          <div id="usage-accounts-list" class="list-stack mt-12"></div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-head">
+            <h3 data-i18n="usage_models_title">Consommation par Modèle & Quotas</h3>
+          </div>
+          <div id="usage-live-bars" class="quotas-grid"></div>
+          <div id="usage-models-list" class="list-stack mt-12"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5D: AGENT FILE EXPLORER -->
+      <section class="tab-panel" id="tab-files">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 data-i18n="files_title">Explorateur de Fichiers de l'Agent</h3>
+              <p class="muted small" id="files-cur-path">/</p>
+            </div>
+            <div class="row gap-8">
+              <select id="files-target-select">
+                <option value="local" data-i18n="files_local">Agent Local (Ce PC)</option>
+              </select>
+              <button class="btn btn-ghost btn-sm" id="btn-files-up">⬆ ..</button>
+              <button class="btn btn-ghost btn-sm" id="btn-files-mkdir" data-i18n="btn_new_folder">+ Dossier</button>
+              <label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;flex-direction:row">
+                <span data-i18n="btn_upload_file">Importer</span>
+                <input type="file" id="files-upload-input" multiple class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div id="files-list" class="list-stack mt-12 scroll-list"></div>
+          <div id="files-preview-box" class="console-box mt-12 hidden"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: SETTINGS -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="cards-grid cols-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="sys_settings_title">Démarrage & Réseau</h3>
+              <button class="btn btn-primary btn-sm" id="btn-save-sys" data-i18n="btn_save">Enregistrer</button>
+            </div>
+            <div class="stack gap-14 mt-12">
+              <label class="switch-row">
+                <div>
+                  <strong data-i18n="lbl_startup">Lancer au démarrage de Windows</strong>
+                  <div class="muted small" data-i18n="lbl_startup_sub">Démarre automatiquement avec votre session</div>
+                </div>
+                <input type="checkbox" class="toggle" id="set-startup" />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <strong data-i18n="lbl_startup_headless">Démarrer en mode Antenne silencieuse</strong>
+                  <div class="muted small" data-i18n="lbl_startup_headless_sub">Sans fenêtre visible au démarrage</div>
+                </div>
+                <input type="checkbox" class="toggle" id="set-startup-headless" />
+              </label>
+              <label>
+                <span data-i18n="lbl_bind_mode">Interface réseau de l'antenne</span>
+                <select id="set-bind-mode">
+                  <option value="all" data-i18n="bind_all">Toutes les interfaces (Tailscale + LAN)</option>
+                  <option value="tailscale" data-i18n="bind_ts">Tailscale uniquement (100.x.y.z)</option>
+                  <option value="lan" data-i18n="bind_lan">LAN local uniquement</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="lbl_port">Port de l'antenne (Redémarrage requis)</span>
+                <input type="number" id="set-port" min="1024" max="65535" value="8765" />
+              </label>
+              <label>
+                <span data-i18n="lbl_allowed_ips">IPs distantes autorisées (optionnel, séparées par virgule)</span>
+                <input type="text" id="set-allowed-ips" placeholder="100.73.67.125, 192.168.1.50" />
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Tailscale Mesh</h3>
+              <span class="badge" id="set-ts-state">—</span>
+            </div>
+            <div class="stack gap-10 mt-12">
+              <div class="info-row"><span data-i18n="lbl_ts_ip">IP Tailscale</span><strong id="set-ts-ip">—</strong></div>
+              <div class="info-row"><span>DNS Tailscale</span><strong id="set-ts-dns">—</strong></div>
+              <div class="info-row"><span data-i18n="lbl_lan_ip">IP LAN</span><strong id="set-lan-ip">—</strong></div>
+              <hr class="divider"/>
+              <div class="muted small" data-i18n="lbl_peers">Appareils sur votre réseau Tailscale :</div>
+              <div id="ts-peers-list" class="peers-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add MCP Modal -->
+  <div class="modal hidden" id="mcp-modal">
+    <div class="modal-card">
+      <h3 data-i18n="add_mcp_title">Ajouter un serveur MCP</h3>
+      <form id="mcp-add-form" class="form-grid mt-12">
+        <label><span data-i18n="lbl_name">Nom</span><input type="text" id="mcp-new-name" required placeholder="my-mcp" /></label>
+        <label>
+          <span data-i18n="lbl_type">Type</span>
+          <select id="mcp-new-type">
+            <option value="stdio">stdio (Command)</option>
+            <option value="http">http (URL)</option>
+          </select>
+        </label>
+        <label><span data-i18n="lbl_cmd_url">Commande ou URL</span><input type="text" id="mcp-new-target" required placeholder="npx.cmd" /></label>
+        <label><span data-i18n="lbl_args">Arguments (séparés par espace)</span><input type="text" id="mcp-new-args" placeholder="-y @modelcontextprotocol/server-..." /></label>
+        <div class="row gap-8 mt-12">
+          <button type="button" class="btn btn-ghost" id="btn-close-mcp-modal" data-i18n="btn_cancel">Annuler</button>
+          <button type="submit" class="btn btn-primary" data-i18n="btn_add">Ajouter</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

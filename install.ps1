@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # 🚀 ANTIGRAVITY TELEGRAM AGENT v4.2 — UNIVERSAL WINDOWS INSTALLER (PowerShell)
 # Works on Windows 10, Windows 11, and Windows Server.
 # ==============================================================================
@@ -10,8 +10,8 @@ Write-Host "==================================================================" 
 
 # If invoked via irm | iex outside the repo, clone or navigate to repo
 if (-not (Test-Path ".\bot.py")) {
-    $RepoUrl = if ($env:ANTIGRAVITY_BOT_REPO) { $env:ANTIGRAVITY_BOT_REPO } else { "https://github.com/Vagabond404/antigravity-telegram-bot.git" }
-    $TargetDir = if ($env:ANTIGRAVITY_BOT_DIR) { $env:ANTIGRAVITY_BOT_DIR } else { Join-Path $HOME "antigravity-telegram-bot" }
+    $RepoUrl = if ($env:ANTIGRAVITY_BOT_REPO) { $env:ANTIGRAVITY_BOT_REPO } else { "https://github.com/Vagabond404/kyro-agent.git" }
+    $TargetDir = if ($env:ANTIGRAVITY_BOT_DIR) { $env:ANTIGRAVITY_BOT_DIR } else { Join-Path $HOME "kyro-agent" }
     if (-not (Test-Path (Join-Path $TargetDir "bot.py"))) {
         Write-Host "⬇️ Cloning repository into $TargetDir..." -ForegroundColor Cyan
         git clone $RepoUrl $TargetDir

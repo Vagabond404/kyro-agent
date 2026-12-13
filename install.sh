@@ -36,8 +36,8 @@ fi
 
 # If invoked via curl | bash outside of repository, clone or use current directory
 if [ ! -f "bot.py" ]; then
-    REPO_URL="${ANTIGRAVITY_BOT_REPO:-https://github.com/Vagabond404/antigravity-telegram-bot.git}"
-    TARGET_DIR="${ANTIGRAVITY_BOT_DIR:-$HOME/antigravity-telegram-bot}"
+    REPO_URL="${ANTIGRAVITY_BOT_REPO:-https://github.com/Vagabond404/kyro-agent.git}"
+    TARGET_DIR="${ANTIGRAVITY_BOT_DIR:-$HOME/kyro-agent}"
     echo -e "${YELLOW}📂 bot.py not found in current directory.${RESET}"
     if [ -d "$TARGET_DIR" ] && [ -f "$TARGET_DIR/bot.py" ]; then
         cd "$TARGET_DIR"

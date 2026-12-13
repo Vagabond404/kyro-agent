@@ -56,3 +56,10 @@ fonts/
 *.pack
 *.idx
 *.stl
+
+# PyInstaller & Local Bridge/Server Secrets
+build/
+dist/
+*.spec
+remote_pcs.json
+.kyro_server.json

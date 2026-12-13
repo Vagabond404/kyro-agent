@@ -565,6 +565,11 @@ class AgentRunner:
             await agy_session.stop()
         except Exception:
             pass
+        try:
+            from backends import backend_pool
+            await backend_pool.reset_session("default")
+        except Exception:
+            pass
         logger.info("Agent conversation session reset and process stopped.")
 
     def set_conversation(self, conversation_id: str) -> None:
@@ -577,10 +582,17 @@ class AgentRunner:
             await session_pool.abort_all()
         except Exception:
             pass
+        try:
+            from backends import backend_pool
+            await backend_pool.abort_session("default")
+        except Exception:
+            pass
         return res
 
     async def warm_up(self, settings: dict) -> bool:
         """Proactively spin up the persistent warm agy session in background."""
+        if (settings.get("backend") or "agy").lower() != "agy":
+            return True
         return await agy_session.ensure_warm_process(settings)
 
     async def run_prompt_stream(
@@ -595,14 +607,16 @@ class AgentRunner:
         chat_id: Optional[int] = None,
         bot_token: Optional[str] = None,
     ) -> Tuple[str, bool]:
-        bin_path = find_agy_binary(config.AGY_BIN_PATH)
-        if not bin_path:
-            return (
-                "❌ <b>Antigravity CLI binary (<code>agy</code>) not found on system.</b>\n"
-                "Please run the installer script (<code>install.ps1</code> or <code>install.sh</code>) "
-                "to set it up automatically.",
-                False,
-            )
+        active_backend = (settings.get("backend") or "agy").lower()
+        if active_backend == "agy":
+            bin_path = find_agy_binary(config.AGY_BIN_PATH)
+            if not bin_path:
+                return (
+                    "❌ <b>Antigravity CLI binary (<code>agy</code>) not found on system.</b>\n"
+                    "Please run the installer script (<code>install.ps1</code> or <code>install.sh</code>) "
+                    "to set it up automatically, or switch backend with <code>/backend</code>.",
+                    False,
+                )
 
         from auth_manager import auth_mgr
 
@@ -612,6 +626,45 @@ class AgentRunner:
         session_key = f"user_{user_id}" if (user_id and is_isolated) else "default"
         user_ws = auth_mgr.get_user_workspace(user_id) if user_id else config.WORKSPACE_DIR
         target_session = session_pool.get_session(session_key, default_workspace=user_ws)
+
+        # Non-Antigravity backend execution path (Claude Code, OpenCode, OpenAI API, Local LLM)
+        if active_backend != "agy":
+            from backends import backend_pool
+            governor.start_turn()
+            self._is_running_prompt = True
+            try:
+                mem_uid = str(user_id) if user_id else "default"
+                try:
+                    auto_extract_and_store_facts(prompt, user_id=mem_uid)
+                except Exception:
+                    pass
+                memory_ctx = get_relevant_context(prompt, user_id=mem_uid)
+                system_prompt = build_system_prompt(settings)
+                backend = backend_pool.get_backend(active_backend, session_key=session_key, default_workspace=user_ws)
+
+                parts = [] if backend.has_active_session else [system_prompt]
+                if memory_ctx:
+                    parts.append(memory_ctx.strip())
+                parts.append(f"[USER PROMPT]\n{prompt}")
+                full_prompt = "\n\n".join(parts)
+
+                b_settings = dict(settings)
+                b_settings["workspace_dir"] = str(user_ws)
+                timeout = float(settings.get("timeout", 600))
+                res_text, ok, _ = await backend.execute_turn(
+                    prompt=full_prompt,
+                    settings=b_settings,
+                    on_update=on_update,
+                    on_tool_call=on_tool_call,
+                    on_tool_result=on_tool_result,
+                    timeout=timeout,
+                )
+                if ok and user_id:
+                    auth_mgr.record_turn_usage(user_id, backend.last_usage.get("total_tokens", 0))
+                return (res_text, ok)
+            finally:
+                self._is_running_prompt = False
+                governor.end_turn()
 
         available_models = await fetch_available_models(force_refresh=False)
         model_ids = [m[0] for m in available_models if m[0] != "auto"] or [

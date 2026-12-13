@@ -48,6 +48,7 @@ PROTECTED_SYSTEM_COMMANDS: Dict[str, str] = {
     "users": "Manage users and access permissions",
     "groups": "Manage groups, stealth monitoring & custom missions",
     "language": "Set bot interface language (English / French)",
+    "backend": "Switch AI backend (Antigravity, Claude Code, OpenCode, API, Local)",
     "update": "Check and install GitHub & CLI updates",
     "update_cli": "Update Antigravity CLI to latest release",
 }
@@ -451,6 +452,36 @@ DEFAULT_CUSTOM_COMMANDS: Dict[str, Dict[str, Any]] = {
             "model": "gemini-pro-orchestrator-neon",
             "effort": "medium",
         },
+        "created_by": "system",
+    },
+    "agy": {
+        "description": "On-the-fly backend preset: Antigravity CLI for this turn",
+        "template": "{prompt}",
+        "overrides": {"backend": "agy"},
+        "created_by": "system",
+    },
+    "claudecode": {
+        "description": "On-the-fly backend preset: Claude Code CLI for this turn",
+        "template": "{prompt}",
+        "overrides": {"backend": "claude_code"},
+        "created_by": "system",
+    },
+    "opencode": {
+        "description": "On-the-fly backend preset: OpenCode CLI for this turn",
+        "template": "{prompt}",
+        "overrides": {"backend": "opencode"},
+        "created_by": "system",
+    },
+    "api": {
+        "description": "On-the-fly backend preset: OpenAI-Compatible API for this turn",
+        "template": "{prompt}",
+        "overrides": {"backend": "openai_api"},
+        "created_by": "system",
+    },
+    "local": {
+        "description": "On-the-fly backend preset: Local LLM (Ollama / LM Studio) for this turn",
+        "template": "{prompt}",
+        "overrides": {"backend": "local"},
         "created_by": "system",
     },
 }

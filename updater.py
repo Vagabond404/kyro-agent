@@ -81,9 +81,9 @@ def is_version_older(installed: str, required: str) -> bool:
 def load_local_version_manifest() -> Dict[str, Any]:
     """Read local VERSION.json."""
     default_manifest = {
-        "bot_version": "4.1.0",
-        "min_agy_version": "1.3.0",
-        "repository": "https://github.com/Vagabond404/antigravity-telegram-bot.git",
+        "bot_version": "1.0.0",
+        "min_agy_version": "1.5.30",
+        "repository": "https://github.com/Vagabond404/kyro-agent.git",
         "branch": "main",
         "changelog": "",
     }
@@ -186,18 +186,22 @@ async def check_for_updates() -> Dict[str, Any]:
     """
     local_manifest = load_local_version_manifest()
     branch = local_manifest.get("branch", "main")
-    repo_url = local_manifest.get("repository", "https://github.com/Vagabond404/antigravity-telegram-bot.git")
-    local_ver = local_manifest.get("bot_version", "4.1.0")
-    local_min_agy = local_manifest.get("min_agy_version", "1.3.0")
+    repo_url = local_manifest.get("repository", "https://github.com/Vagabond404/kyro-agent.git")
+    local_ver = local_manifest.get("bot_version", "1.0.0")
+    local_min_agy = local_manifest.get("min_agy_version", "1.5.30")
 
     installed_agy = await get_installed_agy_version()
     local_sha = await get_local_git_sha()
 
-    # Ensure remote origin exists if .git is present
+    # Ensure remote origin exists and points to the current repository
     if (BASE_DIR / ".git").exists():
         rc_rem, rem_out, _ = await _run_cmd(["git", "remote"], timeout=5.0)
         if rc_rem == 0 and "origin" not in rem_out.splitlines():
             await _run_cmd(["git", "remote", "add", "origin", repo_url], timeout=5.0)
+        else:
+            rc_url, cur_url, _ = await _run_cmd(["git", "remote", "get-url", "origin"], timeout=5.0)
+            if rc_url == 0 and "antigravity-telegram-bot" in cur_url and "kyro-agent" in repo_url:
+                await _run_cmd(["git", "remote", "set-url", "origin", repo_url], timeout=5.0)
 
     # Fetch latest from origin/<branch>
     rc_fetch, _, fetch_err = await _run_cmd(["git", "fetch", "origin", branch, "--quiet"], timeout=25.0)

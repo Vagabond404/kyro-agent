@@ -1387,6 +1387,45 @@ async def cmd_effort(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def cmd_backend(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id if update.effective_user else 0
+    if not is_admin(uid, update.effective_user):
+        await update.message.reply_text(t("cmd_admin_only", user_id=uid))
+        return
+    from backends import CAPABILITIES, detect_available_backends
+    user_lang = get_user_language(uid)
+    is_fr = (user_lang == "fr")
+    active = (settings.get("backend") or "agy").lower()
+    avail = detect_available_backends(settings)
+
+    lines = [
+        f"🔌 <b>{'Moteur IA Actif' if is_fr else 'Active AI Backend'} :</b> <code>{h(active)}</code>\n",
+        ("Sélectionnez le moteur à utiliser (adapté automatiquement aux capacités du provider) :" if is_fr else "Select the AI backend to use (features adapt automatically per provider):"),
+        "",
+    ]
+    keyboard = []
+    for b_key, caps in CAPABILITIES.items():
+        st_info = avail.get(b_key, {})
+        is_ok = bool(st_info.get("available"))
+        dot = "🟢" if is_ok else "⚪"
+        check = " ✅" if b_key == active else ""
+        lines.append(f"{dot} <b>{h(caps.display_name)}</b> — <code>{h(st_info.get('detail', ''))}</code>")
+        keyboard.append([
+            InlineKeyboardButton(f"{dot} {caps.display_name}{check}", callback_data=f"set_backend:{b_key}")
+        ])
+
+    lines.append(
+        "\n💡 <i>Astuce : utilisez aussi <code>/agy</code>, <code>/claudecode</code>, <code>/opencode</code>, <code>/api</code> ou <code>/local</code> directement dans un prompt !</i>"
+        if is_fr else
+        "\n💡 <i>Tip: you can also use <code>/agy</code>, <code>/claudecode</code>, <code>/opencode</code>, <code>/api</code> or <code>/local</code> inline in any prompt!</i>"
+    )
+    await update.message.reply_text(
+        "\n".join(lines),
+        reply_markup=InlineKeyboardMarkup(keyboard),
+        parse_mode=PM,
+    )
+
+
 async def cmd_mode(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id if update.effective_user else 0
     if not is_admin(uid, update.effective_user):
@@ -3398,6 +3437,32 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         is_fr = (user_lang == "fr")
         await query.answer("Création annulée." if is_fr else "Creation cancelled.")
         await safe_edit_message(query.message, "❌ <i>Création du sous-agent annulée.</i>" if is_fr else "❌ <i>Subagent creation cancelled.</i>")
+        return
+
+    if data.startswith("set_backend:"):
+        new_backend = data.split(":", 1)[1]
+        from backends import VALID_BACKENDS, get_backend_capabilities
+        if new_backend in VALID_BACKENDS:
+            settings["backend"] = new_backend
+            save_settings(settings)
+            caps = get_backend_capabilities(new_backend)
+            user_lang = get_user_language(uid)
+            is_fr = (user_lang == "fr")
+            await query.answer(f"Backend : {caps.display_name}")
+            msg_done = (
+                f"✅ <b>Moteur IA changé :</b> {h(caps.display_name)}\n\n"
+                f"• Streaming natif : {'✅' if caps.native_streaming else '🔄 adapté'}\n"
+                f"• Outils / Fichiers / Bash : {'✅' if caps.native_tools else '❌'}\n"
+                f"• Sous-agents natifs : {'✅' if caps.native_subagents else '🔄 auto-revue'}\n"
+                f"• Mode Plan : {'✅ natif' if caps.native_plan_mode else '🔄 adapté (lecture seule)'}"
+                if is_fr else
+                f"✅ <b>Active AI Backend switched:</b> {h(caps.display_name)}\n\n"
+                f"• Native streaming: {'✅' if caps.native_streaming else '🔄 adapted'}\n"
+                f"• Tools / Files / Bash: {'✅' if caps.native_tools else '❌'}\n"
+                f"• Native subagents: {'✅' if caps.native_subagents else '🔄 self-review'}\n"
+                f"• Plan mode: {'✅ native' if caps.native_plan_mode else '🔄 adapted (read-only)'}"
+            )
+            await safe_edit_message(query.message, msg_done)
         return
 
     if data.startswith("set_mode:"):
@@ -6388,6 +6453,7 @@ def main():
     app.add_handler(CommandHandler("schedule", cmd_schedule))
     app.add_handler(CommandHandler("effort", cmd_effort))
     app.add_handler(CommandHandler("mode", cmd_mode))
+    app.add_handler(CommandHandler("backend", cmd_backend))
     app.add_handler(CommandHandler("agents", cmd_agents))
     app.add_handler(CommandHandler("experts", cmd_experts))
     app.add_handler(CommandHandler("subagents", cmd_experts))
@@ -6418,8 +6484,13 @@ def main():
     for c_name in list(command_mgr.list_commands().keys()):
         def _make_handler(name_to_bind):
             async def _h(u: Update, c: ContextTypes.DEFAULT_TYPE):
-                user_args = " ".join(c.args or [])
-                await dispatch_custom_command(u, c, name_to_bind, user_args)
+                if not is_private_chat(u):
+                    return
+                uid = u.effective_user.id if u.effective_user else 0
+                if not auth_mgr.is_authorized(uid):
+                    return
+                raw_txt = (u.message.text if u.message else "") or f"/{name_to_bind}"
+                await _buffer_or_dispatch_text(u, c, raw_txt, _dispatch_dynamic_command_text)
             return _h
         app.add_handler(CommandHandler(c_name, _make_handler(c_name)))
 

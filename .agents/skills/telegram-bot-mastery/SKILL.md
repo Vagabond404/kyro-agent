@@ -221,3 +221,20 @@ Antigravity CLI v1.5.9+ introduces next-generation model architectures:
 - **Autonomous Self-Invocation (`self_call.py` & `tasks.py`)**:
   `python self_call.py "<full reasoning prompt>" [--when "<08:00|in 30m|0 9 * * *>"]`
   Triggers a full-context background agent turn (with Mem0 memory, tools, and live streaming) so you genuinely think and craft a bespoke response instead of sending static/pre-written template messages.
+
+
+---
+
+## 🖥️ Remote PC Bridge (`remote_pc.py` — Tailscale / LAN)
+
+When a user runs **Antigravity PC Manager & Bridge** on their Windows PC, you can remotely access their allowed folders and execute permitted commands over Tailscale or LAN:
+
+- `python remote_pc.py pair <alias> <http://tailscale-ip:8765> <token>` — Pair a PC
+- `python remote_pc.py list` — List paired PCs and check online status
+- `python remote_pc.py info <alias>` — View PC permissions and allowed folders
+- `python remote_pc.py sysinfo <alias>` — Check CPU, RAM, and disk usage
+- `python remote_pc.py ls <alias> "<path>"` — List directory inside allowed folders
+- `python remote_pc.py read <alias> "<path>"` — Read a file inside allowed folders
+- `python remote_pc.py write <alias> "<path>" "<content>"` — Write/edit a file
+- `python remote_pc.py mkdir <alias> "<path>"` — Create a directory
+- `python remote_pc.py exec <alias> "<command>" [--cwd "<dir>"]` — Run an allowed command

@@ -268,5 +268,45 @@
       "effort": "medium"
     },
     "created_by": "system"
+  },
+  "agy": {
+    "description": "On-the-fly backend preset: Antigravity CLI for this turn",
+    "template": "{prompt}",
+    "overrides": {
+      "backend": "agy"
+    },
+    "created_by": "system"
+  },
+  "claudecode": {
+    "description": "On-the-fly backend preset: Claude Code CLI for this turn",
+    "template": "{prompt}",
+    "overrides": {
+      "backend": "claude_code"
+    },
+    "created_by": "system"
+  },
+  "opencode": {
+    "description": "On-the-fly backend preset: OpenCode CLI for this turn",
+    "template": "{prompt}",
+    "overrides": {
+      "backend": "opencode"
+    },
+    "created_by": "system"
+  },
+  "api": {
+    "description": "On-the-fly backend preset: OpenAI-Compatible API for this turn",
+    "template": "{prompt}",
+    "overrides": {
+      "backend": "openai_api"
+    },
+    "created_by": "system"
+  },
+  "local": {
+    "description": "On-the-fly backend preset: Local LLM (Ollama / LM Studio) for this turn",
+    "template": "{prompt}",
+    "overrides": {
+      "backend": "local"
+    },
+    "created_by": "system"
   }
 }

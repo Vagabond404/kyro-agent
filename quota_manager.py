@@ -183,7 +183,8 @@ class QuotaManager:
 
     def get_live_quotas_sync(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
-        Query real-time official Google Antigravity quotas via 'agy -p /usage --output-format json'.
+        Query real-time official Google Antigravity quotas via `agy usage` (CLI 1.5.30+)
+        with fallback to `agy -p /usage --output-format json`.
         Returns live quota buckets (groups, fractions, reset countdowns) directly from Google servers.
         """
         now = time.time()
@@ -196,6 +197,43 @@ class QuotaManager:
             return self._live_quota_cache or {}
 
         import subprocess
+        # 1. Primary: fast native `agy usage` subcommand (added in agy 1.5.30)
+        try:
+            res_u = subprocess.run(
+                [bin_path, "usage"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                cwd=str(WORKSPACE_DIR),
+                timeout=12,
+            )
+            if res_u.returncode == 0 and res_u.stdout:
+                groups_map: Dict[str, List[Dict[str, Any]]] = {}
+                for line in res_u.stdout.splitlines():
+                    parts = [p.strip() for p in line.split("\t")]
+                    if len(parts) >= 3 and parts[2].endswith("%"):
+                        g_name = parts[0]
+                        b_name = parts[1]
+                        try:
+                            pct_val = float(parts[2].rstrip("%"))
+                            rem_frac = max(0.0, min(1.0, pct_val / 100.0))
+                        except ValueError:
+                            continue
+                        reset_time = parts[3] if len(parts) >= 4 else ""
+                        groups_map.setdefault(g_name, []).append({
+                            "name": b_name,
+                            "remaining_fraction": rem_frac,
+                            "reset_time": reset_time,
+                        })
+                if groups_map:
+                    groups = [{"name": k, "buckets": v} for k, v in groups_map.items()]
+                    self._live_quota_cache = {"groups": groups, "timestamp": now}
+                    self._live_quota_cache_time = now
+                    return self._live_quota_cache
+        except Exception as e:
+            logger.debug(f"Live agy usage subcommand error: {e}")
+
+        # 2. Fallback: legacy `agy -p /usage --output-format json`
         try:
             res = subprocess.run(
                 [bin_path, "-p", "/usage", "--output-format", "json"],

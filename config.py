@@ -247,7 +247,7 @@ TRANSIENT_MSGS_FILE = TEMP_DIR / "tg_transient_msgs.json"
 TURN_SENT_FILES_FILE = TEMP_DIR / "tg_turn_sent_files.json"
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "agent_name": os.getenv("AGENT_NAME", "Antigravity Agent"),
+    "agent_name": os.getenv("AGENT_NAME", "KYRO"),
     "mode": "auto-approve",           # "auto-approve" (--dangerously-skip-permissions), "accept-edits", "plan"
     "model": "auto",                  # Dynamically synced with `agy models` (auto-routes flash for speed / argon for code)
     "account_tier": "auto",           # "auto" (auto-detect), "free", "pro", "ultra"
@@ -263,6 +263,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "extra_dirs": [],                 # Additional directories passed via --add-dir
     "custom_instructions": "",        # Optional custom system prompt instructions set from Telegram
     "agent_creation_autonomy": "ask", # "ask" (prompt with buttons), "auto" (creates & notifies), "off" (blocked)
+    "backend": "agy",                 # "agy", "claude_code", "opencode", "openai_api", "local"
+    "claude_code_model": "",          # Optional model override for Claude Code CLI
+    "opencode_model": "",             # Optional provider/model for OpenCode CLI (e.g. openrouter/deepseek/...)
+    "api_base_url": "https://openrouter.ai/api/v1",  # Base URL for OpenAI-compatible APIs
+    "api_key": "",                    # API key (or set OPENROUTER_API_KEY / OPENAI_API_KEY env var)
+    "api_model": "deepseek/deepseek-chat-v3-0324:free",
+    "local_base_url": "http://localhost:11434/v1",   # Ollama / LM Studio / llama.cpp OpenAI-compatible URL
+    "local_model": "qwen2.5-coder:7b",
+    "auto_fallback_backend": "",      # Optional fallback backend if primary backend hits quota/error
 }
 
 
