@@ -588,7 +588,12 @@ def _resolve_bind_host(cfg: Dict[str, Any]) -> str:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Antigravity PC Manager & Bridge")
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+    parser = argparse.ArgumentParser(description="KYRO — Agent & Mesh Control Center")
     parser.add_argument("--headless", action="store_true", help="Run only the background Bridge server without GUI")
     parser.add_argument("--port", type=int, default=0, help="Override bridge port")
     args = parser.parse_args()
@@ -598,11 +603,11 @@ def main():
     bind_host = _resolve_bind_host(cfg)
 
     if args.headless:
-        uvicorn.run(app, host=bind_host, port=port, log_level="warning")
+        uvicorn.run(app, host=bind_host, port=port, log_level="warning", log_config=None)
         return
 
     # Start Uvicorn in background thread
-    server_config = uvicorn.Config(app, host=bind_host, port=port, log_level="warning")
+    server_config = uvicorn.Config(app, host=bind_host, port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(server_config)
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
