@@ -17,6 +17,7 @@ DefaultGroupName=KYRO
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=KYRO_Setup_v1.0.0
+SetupIconFile=..\pc_manager\ui\kyro.ico
 Compression=zip
 SolidCompression=no
 WizardStyle=modern

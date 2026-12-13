@@ -36,6 +36,7 @@ def _default_config() -> Dict[str, Any]:
     return {
         "language": "fr",
         "setup_completed": False,
+        "active_target": "",  # "" (unset) | "local" | "remote:<alias>"
         "agent_dir": str(BASE_DIR),
         "agent_workspace": default_ws,
         "pc_access_enabled": False,

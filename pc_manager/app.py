@@ -124,6 +124,7 @@ class StartupPayload(BaseModel):
 class BridgeConfigPayload(BaseModel):
     language: Optional[str] = None
     setup_completed: Optional[bool] = None
+    active_target: Optional[str] = None
     bridge_enabled: Optional[bool] = None
     bridge_port: Optional[int] = None
     bind_mode: Optional[str] = None
@@ -153,22 +154,28 @@ class IsolationPayload(BaseModel):
 def local_overview(request: Request, refresh: bool = False):
     _require_localhost(request)
     cfg = load_pc_config()
+    target = cfg.get("active_target") or ""
     with ThreadPoolExecutor(max_workers=4) as pool:
-        f_agy = pool.submit(get_agy_status, refresh)
-        f_agent = pool.submit(get_agent_status)
         f_net = pool.submit(get_network_status, refresh)
-        f_gpool = pool.submit(google_pool.list_accounts)
         f_folders = pool.submit(get_folders_state)
         f_startup = pool.submit(get_startup_enabled)
+        # Only probe local agy/agent if user actually chose local mode
+        if target == "local":
+            f_agy = pool.submit(get_agy_status, refresh)
+            f_agent = pool.submit(get_agent_status)
+            f_gpool = pool.submit(google_pool.list_accounts)
+        else:
+            f_agy = f_agent = f_gpool = None
 
     return {
         "config": cfg,
+        "active_target": target,
         "startup_enabled": f_startup.result(),
-        "agy": f_agy.result(),
-        "agent": f_agent.result(),
+        "agy": f_agy.result() if f_agy else {"installed": False, "path": "", "version": "", "logged_in": False, "usage": []},
+        "agent": f_agent.result() if f_agent else {},
         "network": f_net.result(),
         "folders": f_folders.result(),
-        "google_pool": f_gpool.result(),
+        "google_pool": f_gpool.result() if f_gpool else {"accounts": [], "auto_rotate": True},
         "audit_log": get_audit_log()[:40],
     }
 

@@ -1,6 +1,16 @@
 const I18N = {
   fr: {
-    app_subtitle: "Agent & Mesh Control",
+    app_subtitle: "Control Center",
+    lbl_active_agent: "Agent Actif",
+    btn_switch: "Changer",
+    pick_title: "Choisir votre Agent KYRO",
+    pick_sub: "Sélectionnez si vous souhaitez gérer un agent sur serveur distant ou configurer un agent local sur ce PC.",
+    pick_remote_title: "🌐 Agent sur Serveur Distant",
+    pick_remote_desc: "Recommandé si votre agent tourne sur un serveur (Tailscale / LAN). Votre PC sert de centre de contrôle et de pont sécurisé.",
+    pick_btn_remote: "Connecter le serveur",
+    pick_local_title: "💻 Agent Local (Ce PC)",
+    pick_local_desc: "Installez et exécutez l'agent IA directement sur cet ordinateur Windows dans un espace isolé.",
+    pick_btn_local: "Utiliser / Configurer en local",
     nav_overview: "Vue d'ensemble",
     nav_wizard: "Assistant Setup",
     nav_agent: "Agent & Mises à jour",
@@ -141,7 +151,17 @@ const I18N = {
     btn_upload_file: "Importer",
   },
   en: {
-    app_subtitle: "Agent & Mesh Control",
+    app_subtitle: "Control Center",
+    lbl_active_agent: "Active Agent",
+    btn_switch: "Switch",
+    pick_title: "Choose Your KYRO Agent",
+    pick_sub: "Select whether to manage an agent on a remote server or set up a local agent on this PC.",
+    pick_remote_title: "🌐 Remote Server Agent",
+    pick_remote_desc: "Recommended if your agent runs on a server (Tailscale / LAN). This PC acts as your control center and secure bridge.",
+    pick_btn_remote: "Connect Server",
+    pick_local_title: "💻 Local Agent (This PC)",
+    pick_local_desc: "Install and run the AI agent directly on this Windows PC inside an isolated workspace.",
+    pick_btn_local: "Use / Setup Local Agent",
     nav_overview: "Overview",
     nav_wizard: "Setup Wizard",
     nav_agent: "Agent & Updates",
@@ -305,13 +325,18 @@ function applyLang(lang) {
   }
 }
 
+let _lastToast = { msg: "", ts: 0 };
 function toast(msg) {
+  const now = Date.now();
+  if (_lastToast.msg === msg && (now - _lastToast.ts) < 1200) return;
+  _lastToast = { msg, ts: now };
   const c = document.getElementById("toast-container");
+  c.innerHTML = "";
   const el = document.createElement("div");
   el.className = "toast";
   el.textContent = msg;
   c.appendChild(el);
-  setTimeout(() => el.remove(), 2600);
+  setTimeout(() => el.remove(), 2400);
 }
 
 async function api(url, method = "GET", body = null) {
@@ -363,6 +388,20 @@ async function loadOverview() {
   const agent = data.agent || {};
   const net = data.network || {};
   const ts = net.tailscale || {};
+  const target = data.active_target || "";
+
+  // Show Target Picker if no mode chosen yet
+  const pickerModal = document.getElementById("target-picker-modal");
+  if (!target) {
+    renderPickerServers(cfg.remote_servers || []);
+    pickerModal.classList.remove("hidden");
+    document.getElementById("btn-close-picker").classList.add("hidden");
+  } else {
+    pickerModal.classList.add("hidden");
+  }
+
+  const targetLabel = target.startsWith("remote:") ? `🌐 ${target.slice(7)}` : (target === "local" ? "💻 Local PC" : "Non sélectionné");
+  document.getElementById("sidebar-active-target").textContent = targetLabel;
 
   document.getElementById("host-summary").textContent = `${net.hostname || "PC"} • LAN: ${net.lan_ip || "—"} • Tailscale: ${ts.tailscale_ip || "—"}`;
 
@@ -424,10 +463,16 @@ async function loadOverview() {
   // Google Pool
   renderGooglePool(data.google_pool || {});
 
-  // Auto-open Setup Wizard on first launch
-  if (cfg.setup_completed === false && !window._wizardAutoOpened) {
+  // Auto-open Setup Wizard only if local mode is selected and setup isn't completed
+  if (target === "local" && cfg.setup_completed === false && !window._wizardAutoOpened) {
     window._wizardAutoOpened = true;
     switchTab("wizard");
+  }
+
+  // If remote mode is active, populate Overview with Remote Server info!
+  if (target.startsWith("remote:")) {
+    const alias = target.slice(7);
+    loadRemoteOverviewOverlay(alias);
   }
 
   // Setup Wizard, Google Pool & Isolation handlers
@@ -702,7 +747,31 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  document.getElementById("btn-refresh").addEventListener("click", loadOverview);
+  document.getElementById("btn-switch-target").addEventListener("click", () => {
+    renderPickerServers((state.config || {}).remote_servers || []);
+    document.getElementById("btn-close-picker").classList.remove("hidden");
+    document.getElementById("target-picker-modal").classList.remove("hidden");
+  });
+  document.getElementById("btn-close-picker").addEventListener("click", () => {
+    document.getElementById("target-picker-modal").classList.add("hidden");
+  });
+  document.getElementById("btn-pick-use-local").addEventListener("click", async () => {
+    await api("/api/local/config", "POST", { active_target: "local" });
+    document.getElementById("target-picker-modal").classList.add("hidden");
+    loadOverview();
+  });
+  document.getElementById("btn-pick-connect-remote").addEventListener("click", async () => {
+    const alias = document.getElementById("pick-srv-alias").value.trim();
+    const url = document.getElementById("pick-srv-url").value.trim();
+    const token = document.getElementById("pick-srv-token").value.trim();
+    if (!alias || !url || !token) return toast("Remplissez Alias, URL et Token.");
+    await api("/api/local/servers/add", "POST", { alias, url, token });
+    await api("/api/local/config", "POST", { active_target: `remote:${alias}`, setup_completed: true });
+    document.getElementById("target-picker-modal").classList.add("hidden");
+    loadOverview();
+  });
+
+  document.getElementById("btn-refresh").addEventListener("click", () => loadOverview());
 
   // AGY / Agent updates
   const runConsoleTask = async (url) => {
@@ -1291,3 +1360,56 @@ window.deleteAgentFile = async (rel) => {
   await fileApi("delete", { rel_path: rel });
   loadFiles(window._filesCurPath || "");
 };
+
+
+function renderPickerServers(servers) {
+  const el = document.getElementById("picker-saved-servers");
+  if (!el) return;
+  el.innerHTML = servers.map(s => `
+    <div class="list-item">
+      <div class="list-item-main">
+        <div class="list-item-title">${s.alias}</div>
+        <div class="list-item-sub">${s.url}</div>
+      </div>
+      <button class="btn btn-primary btn-xs" onclick="selectRemoteTarget('${s.alias}')">Choisir</button>
+    </div>`).join("");
+}
+
+window.selectRemoteTarget = async (alias) => {
+  await api("/api/local/config", "POST", { active_target: `remote:${alias}`, setup_completed: true });
+  document.getElementById("target-picker-modal").classList.add("hidden");
+  loadOverview();
+};
+
+async function loadRemoteOverviewOverlay(alias) {
+  const st = await api("/api/local/servers/proxy", "POST", { alias, method: "GET", endpoint: "/api/server/status" });
+  if (!st.ok) return;
+  const ag = st.agent || {};
+  const agy = st.agy || {};
+  const agyBadge = document.getElementById("ov-agy-badge");
+  agyBadge.textContent = agy.installed ? "Serveur Distant" : "—";
+  agyBadge.className = "badge ok";
+  document.getElementById("ov-agy-ver").textContent = agy.installed ? `v${agy.version}` : "—";
+  document.getElementById("ov-agy-path").textContent = `${st.hostname || alias} • CPU ${st.cpu_percent}% • RAM ${st.ram_used_percent}%`;
+
+  const agBadge = document.getElementById("ov-agent-badge");
+  agBadge.textContent = ag.running ? t("status_running") : t("status_stopped");
+  agBadge.className = `badge ${ag.running ? "ok" : "warn"}`;
+  document.getElementById("ov-agent-ver").textContent = `${ag.agent_name || "KYRO"} v${ag.bot_version || "1.0.0"}`;
+  document.getElementById("ov-agent-model").textContent = `Remote: ${alias} • Model: ${ag.model || "auto"}`;
+
+  // Auto-select remote server in File Explorer
+  const sel = document.getElementById("files-target-select");
+  if (sel && [...sel.options].some(o => o.value === alias)) sel.value = alias;
+
+  const qList = document.getElementById("quotas-list");
+  qList.innerHTML = (agy.usage || []).map(u => {
+    const pct = parseInt(u.remaining, 10) || 0;
+    return `
+      <div class="quota-item">
+        <div class="info-row"><strong>${u.group}</strong><span class="badge ok">${u.remaining}</span></div>
+        <div class="muted small mt-12">${u.bucket}</div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+      </div>`;
+  }).join("");
+}

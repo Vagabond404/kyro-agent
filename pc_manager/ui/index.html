@@ -11,16 +11,18 @@
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-            <path d="M2 17l10 5 10-5"/>
-            <path d="M2 12l10 5 10-5"/>
-          </svg>
-        </div>
+        <img src="/static/kyro.png" alt="KYRO" style="width:32px;height:32px;border-radius:7px;flex-shrink:0;" />
         <div>
           <div class="brand-title">KYRO</div>
-          <div class="brand-sub" data-i18n="app_subtitle">Agent & Mesh Control</div>
+          <div class="brand-sub" data-i18n="app_subtitle">Control Center</div>
+        </div>
+      </div>
+
+      <div class="info-box mt-12" style="padding:8px 10px;">
+        <div class="muted small" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;" data-i18n="lbl_active_agent">Agent Actif</div>
+        <div class="row" style="justify-content:space-between;margin-top:4px;gap:6px;">
+          <strong id="sidebar-active-target" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</strong>
+          <button class="btn btn-ghost btn-xs" id="btn-switch-target" data-i18n="btn_switch">Changer</button>
         </div>
       </div>
 
@@ -717,6 +719,39 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Mode / Agent Picker Overlay (First Launch or Switch) -->
+  <div class="modal hidden" id="target-picker-modal">
+    <div class="modal-card" style="width:720px;max-width:94vw;">
+      <div class="card-head">
+        <div>
+          <h2 style="font-size:18px;font-weight:600;color:#fff;" data-i18n="pick_title">Choisir votre Agent KYRO</h2>
+          <p class="muted small" data-i18n="pick_sub">Sélectionnez si vous souhaitez gérer un agent sur serveur distant ou configurer un agent local sur ce PC.</p>
+        </div>
+        <button class="btn btn-ghost btn-xs hidden" id="btn-close-picker">✕</button>
+      </div>
+      <div class="cards-grid cols-2 mt-20">
+        <div class="info-box" style="padding:14px;">
+          <h3 style="font-size:14px;color:#fff;" data-i18n="pick_remote_title">🌐 Agent sur Serveur Distant</h3>
+          <p class="muted small mt-12" data-i18n="pick_remote_desc">Recommandé si votre agent tourne sur un serveur (Tailscale / LAN). Votre PC sert de centre de contrôle et de pont sécurisé.</p>
+          <div id="picker-saved-servers" class="list-stack mt-12"></div>
+          <div class="form-grid mt-12">
+            <input type="text" id="pick-srv-alias" placeholder="Nom (ex: atlas)" />
+            <input type="text" id="pick-srv-url" placeholder="http://100.x.x.x:8766" />
+            <input type="password" id="pick-srv-token" placeholder="Token Serveur" />
+            <button class="btn btn-primary" id="btn-pick-connect-remote" data-i18n="pick_btn_remote">Connecter le serveur</button>
+          </div>
+        </div>
+        <div class="info-box" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <h3 style="font-size:14px;color:#fff;" data-i18n="pick_local_title">💻 Agent Local (Ce PC)</h3>
+            <p class="muted small mt-12" data-i18n="pick_local_desc">Installez et exécutez l'agent IA directement sur cet ordinateur Windows dans un espace isolé.</p>
+          </div>
+          <button class="btn btn-ghost" id="btn-pick-use-local" data-i18n="pick_btn_local">Utiliser / Configurer en local</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Add MCP Modal -->

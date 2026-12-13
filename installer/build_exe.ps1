@@ -8,6 +8,7 @@ python -m PyInstaller `
     --onedir `
     --windowed `
     --name "Kyro_Control" `
+    --icon "pc_manager\ui\kyro.ico" `
     --exclude-module "numpy" `
     --exclude-module "scipy" `
     --exclude-module "pandas" `
