@@ -1,0 +1,3 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["build", "dist", "tmp", "workspace", "workspaces", ".venv", ".git", "__pycache__"]

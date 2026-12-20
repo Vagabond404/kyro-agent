@@ -23,8 +23,12 @@ def test_cli_1520_model_normalization_and_families():
     assert get_model_family("gemini-pro-orchestrator") == "orchestrator"
     assert get_model_family("gemini-pro-orchestrator-argon") == "orchestrator"
     assert get_model_family("gemini-4-hydrogen-medium") == "hydrogen"
-    assert "high" in get_supported_effort_levels("gemini-pro-orchestrator")
-    assert "high" in get_supported_effort_levels("gemini-pro-orchestrator-argon")
+    assert get_model_family("gemini-helium-high") == "helium"
+    assert fn("gemini-helium-xhigh") == "gemini-helium"
+    assert get_supported_effort_levels("gemini-pro-orchestrator") == ["auto"]
+    assert get_supported_effort_levels("gemini-pro-orchestrator-argon") == ["auto"]
+    assert "xhigh" in get_supported_effort_levels("gemini-helium")
+    assert "xhigh" not in get_supported_effort_levels("gemini-4-carbon")
 
 
 def test_new_prompt_commands_and_inline_extraction(tmp_path: Path):
@@ -37,9 +41,16 @@ def test_new_prompt_commands_and_inline_extraction(tmp_path: Path):
         "swarm", "verify", "qa", "review", "debug", "security", "spec",
         "research", "ponytail", "double_check", "tdd", "refactor", "explain",
         "compact", "handoff", "fast", "ultra", "claude", "opus", "neon",
-        "hydrogen", "carbon", "orchestrator",
+        "helium", "hydrogen", "carbon", "orchestrator",
     ):
         assert expected in cmds
+
+    assert mgr.extract_inline_command("/he corrige ce script") == (
+        "helium",
+        "corrige ce script",
+    )
+    _, orch_ov = mgr.format_combined_commands_prompt(["orchestrator"], "test")
+    assert "effort" not in orch_ov
 
     assert mgr.extract_inline_command("Fais moi cette feature /double_check") == (
         "double_check",

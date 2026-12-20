@@ -116,6 +116,62 @@ def is_connection_error(error_msg: str) -> bool:
     return any(k in lower for k in CONNECTION_ERROR_KEYWORDS)
 
 
+def strip_effort_suffix(model_id: str) -> str:
+    """Strip trailing effort suffix (-low, -medium, -high, -xhigh, -max) from non-orchestrator model IDs."""
+    m = (model_id or "").strip()
+    if not m or m == "auto" or "orchestrator" in m.lower():
+        return m
+    for suffix in ("-xhigh", "-high", "-medium", "-low", "-max"):
+        if m.lower().endswith(suffix):
+            return m[: -len(suffix)]
+    return m
+
+
+def resolve_cli_effort(model_name: str, requested_effort: str) -> Optional[str]:
+    """
+    Resolve a safe `--effort` value for `agy` headless/stream-json execution:
+    - Orchestrator & GPT-OSS models reject `--effort` (must return None).
+    - Helium, Hydrogen, and Neon support: low, medium, high, xhigh (clamps max -> xhigh, none -> low).
+    - Carbon, Argon, Flash, 3.1-Pro, and Claude 5.5 support: low, medium, high (clamps xhigh/max -> high, none -> low).
+    """
+    if not requested_effort or requested_effort.lower().strip() == "auto":
+        return None
+    eff = requested_effort.lower().strip()
+    if eff not in ("none", "low", "medium", "high", "xhigh", "max"):
+        return None
+    m = (model_name or "").lower()
+    if "orchestrator" in m or "gpt-oss" in m:
+        return None
+    if "helium" in m or "hydrogen" in m or "neon" in m:
+        if eff == "none":
+            return "low"
+        return eff if eff in ("low", "medium", "high", "xhigh") else "xhigh"
+    if "carbon" in m or "argon" in m or "flash" in m or "claude" in m or "3.1-pro" in m:
+        if eff == "none":
+            return "low"
+        return eff if eff in ("low", "medium", "high") else "high"
+    return None if eff == "none" else eff
+
+
+def normalize_cli_model_and_effort(raw_model: str, raw_effort: str) -> Tuple[str, Optional[str]]:
+    """
+    Normalize (model, effort) pair so `agy` never fails with:
+      - `--model <x>-medium conflicts with --effort=high`
+      - `--effort is not supported for model "gemini-pro-orchestrator-*"`
+      - `<model> has no "max"/"xhigh"/"none" effort`
+    """
+    model = (raw_model or "").strip()
+    if not model or model == "auto":
+        model = "gemini-helium-high"
+
+    resolved_eff = resolve_cli_effort(model, raw_effort)
+    if resolved_eff:
+        # Strip any baked-in effort suffix so `--model <base> --effort <eff>` never conflicts
+        base_model = strip_effort_suffix(model)
+        return base_model, resolved_eff
+    return model, None
+
+
 def _build_agy_env(extra_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """Build environment variables for `agy` subprocesses across CLI and systemd."""
     env = {
@@ -162,6 +218,13 @@ class AgySession:
         self.last_usage: Dict[str, Any] = {}
         self.session_total_tokens: int = 0
         self.session_turns: int = 0
+        self._proc_cum_usage: Dict[str, int] = {
+            "total_tokens": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "thinking_tokens": 0,
+            "cache_read_tokens": 0,
+        }
 
         # Background reader task
         self._stdout_reader_task: Optional[asyncio.Task] = None
@@ -202,6 +265,13 @@ class AgySession:
         self.last_usage = {}
         self.session_total_tokens = 0
         self.session_turns = 0
+        self._proc_cum_usage = {
+            "total_tokens": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "thinking_tokens": 0,
+            "cache_read_tokens": 0,
+        }
         logger.info(f"Agy persistent session ({self.session_key}) reset.")
 
     async def reset(self) -> None:
@@ -214,11 +284,11 @@ class AgySession:
         Start or verify the warm `agy` background process.
         Restarts if configuration changed (e.g. model or mode) or reset requested.
         """
-        model = settings.get("model", "gemini-4-hydrogen-medium")
-        if model == "auto" or not model:
-            model = "gemini-4-hydrogen-medium"
+        raw_model = settings.get("model", "gemini-helium-high")
+        raw_effort = settings.get("effort", "auto")
+        model, resolved_effort = normalize_cli_model_and_effort(raw_model, raw_effort)
+        effort = resolved_effort or "auto"
         mode = settings.get("mode", "auto-approve")
-        effort = settings.get("effort", "auto")
         sandbox = bool(settings.get("sandbox", False))
         agent_profile = str(settings.get("agent_profile") or "").strip()
         remote_control = bool(settings.get("remote_control", False))
@@ -266,22 +336,22 @@ class AgySession:
             model,
             "--print-timeout",
             "0s",
-            "--print",
-            "",
         ]
 
         if mode == "auto-approve":
             cmd.append("--dangerously-skip-permissions")
         elif mode == "plan":
             cmd.extend(["--mode", "plan"])
+        elif mode == "auto":
+            cmd.extend(["--mode", "auto"])
         else:
             cmd.extend(["--mode", "accept-edits"])
 
         if sandbox:
             cmd.append("--sandbox")
 
-        if effort and effort != "auto" and effort in ("none", "low", "medium", "high", "xhigh", "max"):
-            cmd.extend(["--effort", effort])
+        if resolved_effort:
+            cmd.extend(["--effort", resolved_effort])
 
         if agent_profile:
             cmd.extend(["--agent", agent_profile])
@@ -335,6 +405,13 @@ class AgySession:
             self._current_extra_dirs = extra_dirs
             self._current_workspace = ws
             self._stderr_buffer = []
+            self._proc_cum_usage = {
+                "total_tokens": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "thinking_tokens": 0,
+                "cache_read_tokens": 0,
+            }
 
             # Launch async stream reader tasks
             self._event_queue = asyncio.Queue(maxsize=10000)
@@ -703,24 +780,58 @@ class AgySession:
 
                             usage = res.get("usage", {})
                             if usage:
-                                self.last_usage = usage
-                                total_tok = int(usage.get("total_tokens", 0))
-                                self.session_total_tokens += total_tok
-                                self.session_turns += int(res.get("num_turns", 1))
+                                # In `stream-json` mode, `result.usage` and `result.num_turns` are cumulative
+                                # over the persistent process lifetime. Compute per-turn deltas so we never
+                                # double-count tokens across turns.
+                                cum_total = int(usage.get("total_tokens", 0))
+                                cum_in = int(usage.get("input_tokens", 0))
+                                cum_out = int(usage.get("output_tokens", 0))
+                                cum_think = int(usage.get("thinking_tokens", 0))
+                                cum_cache = int(usage.get("cache_read_tokens", 0))
+
+                                prev_total = self._proc_cum_usage.get("total_tokens", 0)
+                                if cum_total >= prev_total:
+                                    turn_total = cum_total - prev_total
+                                    turn_in = max(0, cum_in - self._proc_cum_usage.get("input_tokens", 0))
+                                    turn_out = max(0, cum_out - self._proc_cum_usage.get("output_tokens", 0))
+                                    turn_think = max(0, cum_think - self._proc_cum_usage.get("thinking_tokens", 0))
+                                    turn_cache = max(0, cum_cache - self._proc_cum_usage.get("cache_read_tokens", 0))
+                                else:
+                                    turn_total, turn_in, turn_out, turn_think, turn_cache = (
+                                        cum_total, cum_in, cum_out, cum_think, cum_cache
+                                    )
+
+                                self._proc_cum_usage = {
+                                    "total_tokens": cum_total,
+                                    "input_tokens": cum_in,
+                                    "output_tokens": cum_out,
+                                    "thinking_tokens": cum_think,
+                                    "cache_read_tokens": cum_cache,
+                                }
+                                self.last_usage = {
+                                    "total_tokens": turn_total,
+                                    "input_tokens": turn_in,
+                                    "output_tokens": turn_out,
+                                    "thinking_tokens": turn_think,
+                                    "cache_read_tokens": turn_cache,
+                                    "cumulative_total_tokens": cum_total,
+                                }
+                                self.session_total_tokens += turn_total
+                                self.session_turns += 1
                                 record_conversation(
                                     conversation_id=self._active_conversation_id or "warm_session",
                                     prompt_preview=prompt[:120],
                                     model=self._current_model,
-                                    tokens=total_tok,
+                                    tokens=turn_total,
                                 )
                                 try:
                                     from quota_manager import quota_mgr
                                     quota_mgr.record_usage(
                                         model=self._current_model or "agy",
-                                        total_tokens=total_tok,
-                                        input_tokens=int(usage.get("input_tokens", 0)),
-                                        output_tokens=int(usage.get("output_tokens", 0)),
-                                        thinking_tokens=int(usage.get("thinking_tokens", 0)),
+                                        total_tokens=turn_total,
+                                        input_tokens=turn_in,
+                                        output_tokens=turn_out,
+                                        thinking_tokens=turn_think,
                                     )
                                 except Exception:
                                     pass
@@ -733,6 +844,15 @@ class AgySession:
                                     final_response = "".join(accumulated_text).strip()
                                 got_success = True
                                 break
+                            elif status in ("CANCELED", "INTERRUPTED"):
+                                return ("🛑 Execution stopped by user.", False, False)
+                            elif status in ("WAITING", "INVALID"):
+                                accumulated = "".join(accumulated_text).strip()
+                                await self._stop_process()
+                                self._needs_restart = True
+                                if accumulated:
+                                    return (accumulated, True, False)
+                                return (f"⚠️ Session ended with status: {status}.", False, False)
                             elif status == "ERROR":
                                 err = res.get("error", "")
                                 if is_quota_error(err):
@@ -900,6 +1020,19 @@ class AgySession:
             srv = tool_args.get("ServerName", "MCP")
             tname = tool_args.get("ToolName", "")
             return f"{prefix}🔌 MCP [{srv}]: {tname}"
+        if tool_name == "run_workflow":
+            desc = tool_args.get("Description", "")
+            return f"{prefix}🔀 Workflow: {str(desc)[:45]}" if desc else f"{prefix}🔀 Running Workflow"
+        if tool_name == "swarm":
+            act = tool_args.get("action", "status")
+            return f"{prefix}🐝 Swarm ({act})"
+        if tool_name == "update_focus":
+            foc = tool_args.get("focus", "")
+            return f"{prefix}🎯 {str(foc)[:55]}" if foc else f"{prefix}🎯 Updating Focus"
+        if tool_name == "update_steps":
+            return f"{prefix}📋 Updating Checklist"
+        if tool_name in ("list_resources", "read_resource", "list_plugin_accounts"):
+            return f"{prefix}🔌 Plugin/MCP Resource: {tool_name}"
         if tool_name.startswith("browser_"):
             return f"{prefix}🌐 Browser: {tool_name.replace('browser_', '')}"
         return f"{prefix}🔧 Tool: {tool_name}"

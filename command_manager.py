@@ -140,7 +140,7 @@ DEFAULT_CUSTOM_COMMANDS: Dict[str, Dict[str, Any]] = {
             "You are the Swarm Coordinator. You must NOT perform the heavy execution work yourself. "
             "Split the mission into distinct, non-overlapping tasks. Name the swarm with `swarm(action='title', ...)`, "
             "spawn dedicated workers (`swarm(action='add', ...)`), pin each worker to its optimal model "
-            "(e.g. `gemini-4-hydrogen` for code, `gemini-4-neon` for research, `gemini-4-carbon` or `claude-opus-5-5` for verification) "
+            "(e.g. `gemini-helium-high` or `gemini-4-hydrogen` for code, `gemini-4-neon` for research, `gemini-4-carbon` or `claude-opus-5-5` for verification) "
             "and assign isolated workspaces (`workspace: 'share'` or `'branch'`). "
             "Deliver the unified final synthesis to the user upon completion.\n\n"
             "Swarm Mission:\n{prompt}"
@@ -427,6 +427,15 @@ DEFAULT_CUSTOM_COMMANDS: Dict[str, Dict[str, Any]] = {
         },
         "created_by": "system",
     },
+    "helium": {
+        "description": "On-the-fly preset: Gemini Helium (High) for rapid focused execution",
+        "template": "{prompt}",
+        "overrides": {
+            "model": "gemini-helium-high",
+            "effort": "high",
+        },
+        "created_by": "system",
+    },
     "hydrogen": {
         "description": "On-the-fly preset: Gemini 4 Hydrogen (Medium) for this turn",
         "template": "{prompt}",
@@ -450,7 +459,6 @@ DEFAULT_CUSTOM_COMMANDS: Dict[str, Dict[str, Any]] = {
         "template": "{prompt}",
         "overrides": {
             "model": "gemini-pro-orchestrator-neon",
-            "effort": "medium",
         },
         "created_by": "system",
     },
@@ -495,6 +503,7 @@ COMMAND_ALIASES: Dict[str, str] = {
     "peer_review": "double_check",
     "check_loop": "double_check",
     "orch": "orchestrator",
+    "he": "helium",
 }
 
 
@@ -513,6 +522,9 @@ class CommandManager:
                 for k, v in DEFAULT_CUSTOM_COMMANDS.items():
                     if k not in self.commands:
                         self.commands[k] = v.copy()
+                        updated = True
+                    elif self.commands[k].get("created_by") == "system" and self.commands[k].get("overrides") != v.get("overrides"):
+                        self.commands[k]["overrides"] = dict(v.get("overrides", {}))
                         updated = True
                 if updated:
                     self.save()

@@ -122,8 +122,28 @@ def _save_pool(data: Dict[str, Any], user_id: Optional[str] = None) -> None:
 
 
 def _fetch_usage_rows() -> List[Dict[str, str]]:
-    rc_u, out_u, _ = _run_agy(["usage"], timeout=10.0)
     rows: List[Dict[str, str]] = []
+    rc_j, out_j, _ = _run_agy(["usage", "--json"], timeout=10.0)
+    if rc_j == 0 and out_j:
+        try:
+            parsed = json.loads(out_j)
+            groups = parsed.get("command", {}).get("data", {}).get("groups", [])
+            for grp in groups:
+                g_name = grp.get("name", "")
+                for b in grp.get("buckets", []):
+                    pct = int(round(float(b.get("remaining_fraction", 1.0)) * 100))
+                    rows.append({
+                        "group": g_name,
+                        "bucket": b.get("name", ""),
+                        "remaining": f"{max(0, min(100, pct))}%",
+                        "reset_at": b.get("reset_time", "") or "",
+                    })
+            if rows:
+                return rows
+        except Exception:
+            pass
+
+    rc_u, out_u, _ = _run_agy(["usage"], timeout=10.0)
     if rc_u == 0 and out_u:
         for line in out_u.splitlines():
             parts = [p.strip() for p in line.split("\t")]
@@ -137,9 +157,14 @@ def _fetch_usage_rows() -> List[Dict[str, str]]:
     return rows
 
 
-def snapshot_current_account(label: Optional[str] = None, user_id: Optional[str] = None) -> Dict[str, Any]:
+def snapshot_current_account(
+    label: Optional[str] = None,
+    user_id: Optional[str] = None,
+    fetch_quotas: bool = False,
+    known_email: Optional[str] = None,
+) -> Dict[str, Any]:
     """Save the currently authenticated Google account's auth state into the user's pool."""
-    email = get_current_signed_in_email()
+    email = known_email or get_current_signed_in_email()
     if not email:
         return {"ok": False, "error": "No Google account is currently signed in."}
 
@@ -157,9 +182,10 @@ def snapshot_current_account(label: Optional[str] = None, user_id: Optional[str]
     if copied == 0:
         return {"ok": False, "error": "Auth state files not found."}
 
+    quotas = _fetch_usage_rows() if fetch_quotas else []
+
     with _POOL_LOCK:
         pool = _load_pool(user_id)
-        quotas = _fetch_usage_rows()
         existing = next((a for a in pool["accounts"] if a.get("email") == email), None)
         if existing:
             existing["last_synced"] = int(time.time())
@@ -182,7 +208,7 @@ def snapshot_current_account(label: Optional[str] = None, user_id: Optional[str]
             })
         pool["active_email"] = email
         _save_pool(pool, user_id)
-    return {"ok": True, "email": email, "pool": list_accounts(user_id=user_id)}
+    return {"ok": True, "email": email, "pool": list_accounts(user_id=user_id, _skip_auto_snapshot=True)}
 
 
 def switch_account(email: str, user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -212,7 +238,7 @@ def switch_account(email: str, user_id: Optional[str] = None) -> Dict[str, Any]:
         pool["active_email"] = email
         _save_pool(pool, user_id)
     logger.info(f"Switched active Google account (user={user_id or 'default'}) to: {email}")
-    return {"ok": True, "email": email, "pool": list_accounts(user_id=user_id)}
+    return {"ok": True, "email": email, "pool": list_accounts(user_id=user_id, _skip_auto_snapshot=True)}
 
 
 def ensure_user_active_account(user_id: Optional[str] = None) -> Optional[str]:
@@ -379,6 +405,10 @@ def start_no_browser_login(user_id: str) -> Dict[str, Any]:
     if old and old.poll() is None:
         old.kill()
 
+    cur = get_current_signed_in_email()
+    if cur:
+        snapshot_current_account(user_id=uid, known_email=cur)
+
     _run_agy(["logout"], timeout=8.0)
     kwargs: Dict[str, Any] = {
         "stdin": subprocess.PIPE,
@@ -428,13 +458,13 @@ def submit_no_browser_code(user_id: str, code: str) -> Dict[str, Any]:
     return {"ok": False, "error": "Code invalide ou expiré."}
 
 
-def list_accounts(user_id: Optional[str] = None) -> Dict[str, Any]:
+def list_accounts(user_id: Optional[str] = None, _skip_auto_snapshot: bool = False) -> Dict[str, Any]:
     pool = _load_pool(user_id)
     # Only auto-register host's signed-in account for default pool (not other users)
-    if not user_id or str(user_id) == "default":
+    if not _skip_auto_snapshot and (not user_id or str(user_id) == "default"):
         cur = get_current_signed_in_email()
         if cur and not any(a.get("email") == cur for a in pool.get("accounts", [])):
-            snapshot_current_account(user_id=user_id)
+            snapshot_current_account(user_id=user_id, known_email=cur)
             pool = _load_pool(user_id)
 
     active = pool.get("active_email", "")

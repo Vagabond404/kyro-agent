@@ -14,11 +14,18 @@ import scheduler_manager
 
 def test_neon_model_support():
     assert config.get_model_family("gemini-4-neon-high") == "neon"
+    assert config.get_model_family("gemini-helium-high") == "helium"
     assert config.get_model_family("gemini-pro-orchestrator-neon") == "orchestrator"
     assert agent_runner.resolve_effort_flag("gemini-4-neon", "xhigh") == "xhigh"
-    assert agent_runner.resolve_effort_flag("gemini-4-neon", "max") == "high"
+    assert agent_runner.resolve_effort_flag("gemini-4-neon", "max") == "xhigh"
+    assert agent_runner.resolve_effort_flag("gemini-helium", "max") == "xhigh"
+    assert agent_runner.resolve_effort_flag("gemini-4-carbon", "max") == "high"
+    assert agent_runner.resolve_effort_flag("gemini-4-carbon", "xhigh") == "high"
+    assert agent_runner.resolve_effort_flag("gemini-pro-orchestrator-neon", "high") is None
     assert "xhigh" in ui_helpers.get_supported_effort_levels("gemini-4-neon")
+    assert "xhigh" in ui_helpers.get_supported_effort_levels("gemini-helium")
     assert "gemini-4-neon" in ui_helpers.BASE_MODEL_LABELS
+    assert "gemini-helium" in ui_helpers.BASE_MODEL_LABELS
     assert "gemini-pro-orchestrator-neon" in ui_helpers.BASE_MODEL_LABELS
 
 

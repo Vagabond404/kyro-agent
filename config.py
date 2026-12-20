@@ -171,10 +171,11 @@ VALID_ACCOUNT_TIERS = [ACCOUNT_TIER_AUTO, ACCOUNT_TIER_FREE, ACCOUNT_TIER_PRO, A
 
 # Antigravity AI Model Families (distinct quota categories)
 MODEL_FAMILIES: Dict[str, List[str]] = {
-    "gemini": [
-        "gemini-3.8-flash-low",
-        "gemini-3.8-flash-medium",
-        "gemini-3.8-flash-high",
+    "helium": [
+        "gemini-helium-low",
+        "gemini-helium-medium",
+        "gemini-helium-high",
+        "gemini-helium-xhigh",
     ],
     "hydrogen": [
         "gemini-4-hydrogen-low",
@@ -192,7 +193,6 @@ MODEL_FAMILIES: Dict[str, List[str]] = {
         "gemini-4-carbon-low",
         "gemini-4-carbon-medium",
         "gemini-4-carbon-high",
-        "gemini-4-carbon-xhigh",
     ],
     "argon": [
         "gemini-4-argon-low",
@@ -213,6 +213,11 @@ MODEL_FAMILIES: Dict[str, List[str]] = {
         "claude-opus-5-5-medium",
         "claude-opus-5-5-high",
     ],
+    "gemini": [
+        "gemini-3.8-flash-low",
+        "gemini-3.8-flash-medium",
+        "gemini-3.8-flash-high",
+    ],
     "other": [
         "gpt-oss-120b-medium",
     ],
@@ -220,10 +225,12 @@ MODEL_FAMILIES: Dict[str, List[str]] = {
 
 
 def get_model_family(model_name: str) -> str:
-    """Return the Antigravity model family ('gemini', 'hydrogen', 'neon', 'carbon', 'argon', 'orchestrator', 'claude', or 'other')."""
+    """Return the Antigravity model family ('helium', 'hydrogen', 'neon', 'carbon', 'argon', 'orchestrator', 'claude', 'gemini', or 'other')."""
     m = (model_name or "").lower()
     if "orchestrator" in m:
         return "orchestrator"
+    if "helium" in m:
+        return "helium"
     if "hydrogen" in m:
         return "hydrogen"
     if "neon" in m:

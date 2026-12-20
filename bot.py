@@ -1820,16 +1820,16 @@ async def dispatch_combined_commands(
             tier_notice = (
                 "⚠️ <b>Forfait Gratuit (Free Tier) :</b>\n"
                 "Les fonctionnalités <b>Multi-Agents / Swarm</b> nécessitent un forfait <b>Pro ou Ultra</b>.\n"
-                "La mission est redirigée en mode agent individuel ultra-rapide (Gemini Flash).\n\n"
+                "La mission est redirigée en mode agent individuel ultra-rapide (<b>Gemini Helium</b>).\n\n"
             )
         else:
             tier_notice = (
                 "⚠️ <b>Free Tier Notice:</b>\n"
                 "<b>Multi-Agent / Swarm</b> features require a <b>Google Pro or Ultra</b> plan.\n"
-                "Your mission will execute in high-speed single-agent mode (Gemini Flash).\n\n"
+                "Your mission will execute in high-speed single-agent mode (<b>Gemini Helium</b>).\n\n"
             )
         effective_settings["multi_agent"] = False
-        effective_settings["model"] = "gemini-4-hydrogen-medium"
+        effective_settings["model"] = "gemini-helium-high"
         await update.message.reply_text(tier_notice, parse_mode=PM)
 
     cmd_badges = " ".join(f"<code>/{h(c)}</code>" for c in valid_cmds)
@@ -2850,13 +2850,13 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         is_fr = (user_lang == "fr")
         text = (
             "🏷️ <b>Forfait Google Antigravity :</b>\n\n"
-            "• <b>🌱 Gratuit (Free) :</b> Flash uniquement (économie stricte de quota, mono-agent).\n"
-            "• <b>⭐ Pro :</b> Débloque Gemini 4 Argon, Claude Sonnet/Opus et l'essaim Multi-Agents.\n"
-            "• <b>👑 Ultra / Entreprise :</b> Quotas maximaux, effort de réflexion maximum."
+            "• <b>🌱 Gratuit (Free) :</b> Gemini Helium &amp; Hydrogen (mono-agent, haute efficacité).\n"
+            "• <b>⭐ Pro :</b> Débloque Gemini 4 Neon, Carbon, Orchestrator, Claude 5.5 et l'essaim Multi-Agents.\n"
+            "• <b>👑 Ultra / Entreprise :</b> Quotas maximaux et effort de réflexion maximal."
             if is_fr else
             "🏷️ <b>Google Antigravity Plan:</b>\n\n"
-            "• <b>🌱 Free Tier:</b> Flash only (strict quota preservation, single-agent).\n"
-            "• <b>⭐ Pro Plan:</b> Unlocks Gemini 4 Argon, Claude Sonnet/Opus & Multi-Agent Swarms.\n"
+            "• <b>🌱 Free Tier:</b> Gemini Helium &amp; Hydrogen (single-agent, high efficiency).\n"
+            "• <b>⭐ Pro Plan:</b> Unlocks Gemini 4 Neon, Carbon, Orchestrator, Claude 5.5 &amp; Multi-Agent Swarms.\n"
             "• <b>👑 Ultra / Enterprise:</b> Maximum token quotas and highest reasoning effort."
         )
         await safe_edit_message(

@@ -352,7 +352,10 @@ def _format_inlines(text: str) -> str:
 
 TOOL_ICONS = {
     "run_command": "⚙️",
+    "read_file": "📄",
     "view_file": "📄",
+    "write_file": "✏️",
+    "edit_file": "✏️",
     "write_to_file": "✏️",
     "replace_file_content": "✏️",
     "multi_replace_file_content": "✏️",
@@ -365,10 +368,19 @@ TOOL_ICONS = {
     "invoke_subagent": "🤖",
     "define_subagent": "🧩",
     "manage_subagents": "🤖",
+    "run_workflow": "🔀",
+    "swarm": "🐝",
     "send_message": "💬",
     "call_mcp_tool": "🔌",
+    "list_resources": "🔌",
+    "read_resource": "🔌",
+    "list_plugin_accounts": "🔑",
+    "search_marketplace": "🛍️",
     "schedule": "⏰",
     "manage_task": "📋",
+    "update_focus": "🎯",
+    "update_steps": "📋",
+    "ask_question": "❓",
 }
 
 
@@ -685,8 +697,8 @@ def get_account_tier_selection_keyboard(current_tier: str, user_lang: str = "en"
     is_fr = (user_lang == "fr")
     tiers = [
         ("auto", "🤖 Auto-détection (selon Antigravity CLI)" if is_fr else "🤖 Auto-Detect (via Antigravity CLI)"),
-        ("free", "🌱 Gratuit / Free (Flash uniquement, Économie de quota)" if is_fr else "🌱 Free Tier (Flash Only, Quota Preserving)"),
-        ("pro", "⭐ Google AI Pro (Argon 4, Claude, Essaim Multi-Agents)" if is_fr else "⭐ Google AI Pro (Argon 4, Claude, Full Swarm)"),
+        ("free", "🌱 Gratuit / Free (Gemini Helium & Hydrogen)" if is_fr else "🌱 Free Tier (Gemini Helium & Hydrogen)"),
+        ("pro", "⭐ Google AI Pro (Neon, Carbon, Helium, Claude, Swarm)" if is_fr else "⭐ Google AI Pro (Neon, Carbon, Helium, Claude, Swarm)"),
         ("ultra", "👑 Ultra / Enterprise (Quotas Maximaux & Tous Modèles)" if is_fr else "👑 Ultra / Enterprise (Max Limits & All Models)"),
     ]
     keyboard = []
@@ -743,13 +755,14 @@ def to_base_model_id(model_id: str) -> str:
 BASE_MODEL_LABELS: Dict[str, Tuple[str, str]] = {
     "auto": ("🤖 Auto (Routage Intelligent Tâche & Quota)", "🤖 Auto (Smart Task & Quota Routing)"),
     "gemini-pro-orchestrator-neon": ("🎛️ Orchestrator (Neon) [Pro/Ultra]", "🎛️ Orchestrator (Neon) [Pro/Ultra]"),
-    "gemini-pro-orchestrator": ("🎛️ Orchestrator (Carbon) [Ultra]", "🎛️ Orchestrator (Carbon) [Ultra]"),
-    "gemini-pro-orchestrator-argon": ("🎛️ Orchestrator (Argon) [Pro/Ultra]", "🎛️ Orchestrator (Argon) [Pro/Ultra]"),
-    "gemini-pro-orchestrator-g1-pro": ("🎛️ Gemini Pro Orchestrator (Argon) [Pro/Ultra]", "🎛️ Gemini Pro Orchestrator (Argon) [Pro/Ultra]"),
+    "gemini-pro-orchestrator": ("🎛️ Orchestrator (Carbon) [Pro/Ultra]", "🎛️ Orchestrator (Carbon) [Pro/Ultra]"),
+    "gemini-pro-orchestrator-argon": ("🎛️ Orchestrator (Argon) [Enterprise]", "🎛️ Orchestrator (Argon) [Enterprise]"),
+    "gemini-pro-orchestrator-g1-pro": ("🎛️ Gemini Pro Orchestrator (Argon) [Enterprise]", "🎛️ Gemini Pro Orchestrator (Argon) [Enterprise]"),
+    "gemini-helium": ("⚡ Gemini Helium [Tous Forfaits]", "⚡ Gemini Helium [All Plans]"),
     "gemini-4-neon": ("🌟 Gemini 4 Neon [Pro/Ultra]", "🌟 Gemini 4 Neon [Pro/Ultra]"),
-    "gemini-4-hydrogen": ("🚀 Gemini 4 Hydrogen [Pro/Ultra]", "🚀 Gemini 4 Hydrogen [Pro/Ultra]"),
-    "gemini-4-carbon": ("💎 Gemini 4 Carbon [Ultra]", "💎 Gemini 4 Carbon [Ultra]"),
-    "gemini-4-argon": ("🧠 Gemini 4 Argon [Pro/Ultra]", "🧠 Gemini 4 Argon [Pro/Ultra]"),
+    "gemini-4-hydrogen": ("🚀 Gemini 4 Hydrogen [Tous Forfaits]", "🚀 Gemini 4 Hydrogen [All Plans]"),
+    "gemini-4-carbon": ("💎 Gemini 4 Carbon [Pro/Ultra]", "💎 Gemini 4 Carbon [Pro/Ultra]"),
+    "gemini-4-argon": ("🧠 Gemini 4 Argon [Enterprise]", "🧠 Gemini 4 Argon [Enterprise]"),
     "gemini-3.8-flash": ("⚡ Gemini 3.8 Flash", "⚡ Gemini 3.8 Flash"),
     "claude-sonnet-5-5": ("📜 Claude Sonnet 5.5 [Pro/Ultra]", "📜 Claude Sonnet 5.5 [Pro/Ultra]"),
     "claude-opus-5-5": ("👑 Claude Opus 5.5 [Pro/Ultra]", "👑 Claude Opus 5.5 [Pro/Ultra]"),
@@ -757,19 +770,20 @@ BASE_MODEL_LABELS: Dict[str, Tuple[str, str]] = {
 }
 
 MODEL_SUPPORTED_EFFORTS: Dict[str, List[str]] = {
-    "gemini-4-carbon": ["auto", "low", "medium", "high", "xhigh", "max"],
+    "gemini-helium": ["auto", "low", "medium", "high", "xhigh"],
     "gemini-4-neon": ["auto", "low", "medium", "high", "xhigh"],
     "gemini-4-hydrogen": ["auto", "low", "medium", "high", "xhigh"],
+    "gemini-4-carbon": ["auto", "low", "medium", "high"],
     "gemini-4-argon": ["auto", "low", "medium", "high"],
     "gemini-3.8-flash": ["auto", "low", "medium", "high"],
     "claude-sonnet-5-5": ["auto", "low", "medium", "high"],
     "claude-opus-5-5": ["auto", "low", "medium", "high"],
-    "gemini-pro-orchestrator-neon": ["auto", "medium", "high"],
-    "gemini-pro-orchestrator-argon": ["auto", "medium", "high"],
-    "gemini-pro-orchestrator-g1-pro": ["auto", "medium", "high"],
-    "gemini-pro-orchestrator": ["auto", "medium", "high"],
-    "gpt-oss-120b": ["medium"],
-    "auto": ["auto", "low", "medium", "high", "xhigh", "max"],
+    "gemini-pro-orchestrator-neon": ["auto"],
+    "gemini-pro-orchestrator-argon": ["auto"],
+    "gemini-pro-orchestrator-g1-pro": ["auto"],
+    "gemini-pro-orchestrator": ["auto"],
+    "gpt-oss-120b": ["auto"],
+    "auto": ["auto", "low", "medium", "high", "xhigh"],
 }
 
 
@@ -813,12 +827,9 @@ def get_model_selection_keyboard(
         # Add tier lock tags for models that require a higher plan
         is_locked = False
         lock_suffix = ""
-        if tier == "free" and any(k in base_id for k in ("carbon", "argon", "hydrogen", "neon", "orchestrator", "claude")):
+        if tier == "free" and any(k in base_id for k in ("carbon", "argon", "neon", "orchestrator", "claude")):
             is_locked = True
-            lock_suffix = " 🔒 [Pro]" if is_fr else " 🔒 [Pro]"
-        elif tier == "pro" and ("carbon" in base_id or base_id == "gemini-pro-orchestrator"):
-            is_locked = True
-            lock_suffix = " 🔒 [Ultra]" if is_fr else " 🔒 [Ultra]"
+            lock_suffix = " 🔒 [Pro]"
 
         if is_locked:
             # Strip existing tier tags and append lock

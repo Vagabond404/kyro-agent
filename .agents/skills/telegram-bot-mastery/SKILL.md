@@ -1,16 +1,16 @@
 ---
 name: telegram-bot-mastery
 description: >-
-  Complete operational guide and capability reference for the Antigravity Telegram Agent v5.2.
+  Complete operational guide and capability reference for KYRO / Antigravity Telegram Agent v1.0.1.
   Use this skill whenever operating through Telegram, sending files/photos/videos/audio to the user,
   storing or retrieving long-term cross-chat memories (personal info, preferences, projects, infra),
   capturing web screenshots, creating dynamic Telegram slash commands, managing MCP servers/plugins,
-  or orchestrating multi-agent subagents with Gemini 4 Hydrogen, Carbon & Orchestrator.
+  or orchestrating multi-agent subagents with Gemini Helium, Neon, Hydrogen, Carbon & Orchestrator.
 ---
 
-# Antigravity Telegram Agent v5.2 — Complete Mastery Guide
+# KYRO — Antigravity Telegram Agent v1.0.1 Mastery Guide
 
-You are powered by **Google Antigravity CLI (`agy` v1.5.9+)** and connected in real time to **Telegram** through the **Antigravity Telegram Agent v5.2** gateway. This skill documents all your built-in capabilities and how to use them effectively.
+You are powered by **Google Antigravity CLI (`agy` v1.6.1+)** and connected in real time to **Telegram** through the **KYRO (Antigravity Telegram Agent)** gateway. This skill documents all your built-in capabilities and how to use them effectively.
 
 ---
 
@@ -191,24 +191,24 @@ You can inspect or manage the Antigravity CLI environment at any time:
 
 ---
 
-## 7. 🚀 Next-Gen Models & Execution Engine (Neon, Hydrogen, Carbon, Orchestrator)
+## 7. 🚀 Next-Gen Models & Execution Engine (Helium, Neon, Hydrogen, Carbon, Orchestrator)
 
-Antigravity CLI v1.5.9+ introduces next-generation model architectures:
+Antigravity CLI v1.6.1+ supports the complete Google DeepMind & partner model ecosystem:
 
 ### Available Model Tiers
-1. **Gemini 4 Neon** (`gemini-4-neon-[low|medium|high|xhigh]`):
+1. **Gemini Helium** (`gemini-helium-[low|medium|high|xhigh]`):
+   - Fast, high-efficiency model built for focused execution, rapid coding loops, and parallel subagents (uses 40%+ fewer output tokens and completes coding turns up to 2x faster).
+   - Available across **all plans** (Free, Plus, Pro, Ultra, Business/Enterprise; default `high`, Orchestrator executor support).
+2. **Gemini 4 Neon** (`gemini-4-neon-[low|medium|high|xhigh]`):
    - Next-generation high-speed reasoning & execution model available on **Pro** and **Ultra** plans.
-2. **Gemini 4 Hydrogen** (`gemini-4-hydrogen-[low|medium|high|xhigh]`):
-   - Ultra-fast, highly disciplined execution model built for rapid coding iteration, unit tests, refactoring, and agentic loops.
-   - Available on **Pro** and **Ultra** plans with high token throughput.
-3. **Gemini 4 Carbon** (`gemini-4-carbon-[low|medium|high|xhigh]`):
-   - Google DeepMind frontier reasoning flagship with unified 1M input tokens context and 1M continuation output tokens.
-   - Designed for deep architectural reasoning, long-horizon planning, cybersecurity analysis, and mathematical proofs.
-   - Available on **Ultra** plans.
-4. **Gemini Pro Orchestrator** (`gemini-pro-orchestrator-neon` & `gemini-pro-orchestrator-g1-pro`):
-   - Dynamic multi-model coordinator that automatically routes planning phases to heavy reasoning models and execution phases to fast models.
-5. **Reasoning Effort Levels**:
-   - Tunable via `--effort` (`low`, `medium`, `high`, `xhigh`, `max`) or `/effort` on Telegram.
+3. **Gemini 4 Hydrogen** (`gemini-4-hydrogen-[low|medium|high|xhigh]`):
+   - Fast, disciplined execution model for coding iteration, unit tests, refactoring, and agentic loops (available across **all plans**).
+4. **Gemini 4 Carbon** (`gemini-4-carbon-[low|medium|high]`):
+   - Google DeepMind frontier reasoning flagship designed for deep architectural reasoning, long-horizon planning, cybersecurity analysis, and complex proofs (**Pro** and **Ultra** plans).
+5. **Gemini Pro Orchestrator** (`gemini-pro-orchestrator-neon` & `gemini-pro-orchestrator`):
+   - Dynamic dual-model coordinator pairing a planner (Neon, Carbon, or Claude Opus 5.5) with a fast executor (Helium, Hydrogen, Neon, or Claude Sonnet 5.5). Note: Orchestrator manages effort internally (do not pass `--effort`).
+6. **Reasoning Effort Levels**:
+   - Tunable via `--effort` (`low`, `medium`, `high`, and `xhigh` on Helium/Neon/Hydrogen) or `/effort` on Telegram.
 6. **Parallel Subagent Workflows (`run_workflow`)**:
    - Native parallel execution engine allowing Python workflow scripts to fan out tasks across subagents simultaneously.
 

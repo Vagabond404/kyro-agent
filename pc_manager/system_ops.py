@@ -110,17 +110,35 @@ def get_agy_status(force_refresh: bool = False) -> Dict[str, Any]:
     version = m.group(0) if m else raw[:32]
 
     usage_rows: List[Dict[str, str]] = []
-    rc_u, out_u, _ = _run_cmd_sync([bin_path, "usage"], timeout=6.0)
-    if rc_u == 0 and out_u:
-        for line in out_u.splitlines():
-            parts = [p.strip() for p in line.split("\t")]
-            if len(parts) >= 3 and parts[2].endswith("%"):
-                usage_rows.append({
-                    "group": parts[0],
-                    "bucket": parts[1],
-                    "remaining": parts[2],
-                    "reset_at": parts[3] if len(parts) >= 4 else "",
-                })
+    rc_j, out_j, _ = _run_cmd_sync([bin_path, "usage", "--json"], timeout=8.0)
+    if rc_j == 0 and out_j:
+        try:
+            parsed_j = json.loads(out_j)
+            for grp in parsed_j.get("command", {}).get("data", {}).get("groups", []):
+                g_name = grp.get("name", "")
+                for b in grp.get("buckets", []):
+                    pct = int(round(float(b.get("remaining_fraction", 1.0)) * 100))
+                    usage_rows.append({
+                        "group": g_name,
+                        "bucket": b.get("name", ""),
+                        "remaining": f"{max(0, min(100, pct))}%",
+                        "reset_at": b.get("reset_time", "") or "",
+                    })
+        except Exception:
+            pass
+
+    if not usage_rows:
+        rc_u, out_u, _ = _run_cmd_sync([bin_path, "usage"], timeout=6.0)
+        if rc_u == 0 and out_u:
+            for line in out_u.splitlines():
+                parts = [p.strip() for p in line.split("\t")]
+                if len(parts) >= 3 and parts[2].endswith("%"):
+                    usage_rows.append({
+                        "group": parts[0],
+                        "bucket": parts[1],
+                        "remaining": parts[2],
+                        "reset_at": parts[3] if len(parts) >= 4 else "",
+                    })
 
     res = {
         "installed": True,
@@ -213,19 +231,27 @@ def test_telegram_token(token: str) -> Dict[str, Any]:
 
 def install_agy_cli() -> Dict[str, Any]:
     if IS_WINDOWS:
+        try:
+            from updater import resilient_windows_agy_update_sync
+            ok_w, msg_w = resilient_windows_agy_update_sync(None, 1800.0)
+            if ok_w:
+                status = get_agy_status(force_refresh=True)
+                return {"ok": True, "output": msg_w, "status": status}
+        except Exception:
+            pass
         rc, out, err = _run_cmd_sync(
             [
                 "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-Command", "irm https://antigravity.google/cli/install.ps1 | iex",
             ],
-            timeout=180.0,
+            timeout=900.0,
         )
     else:
         rc, out, err = _run_cmd_sync(
             ["bash", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash"],
-            timeout=180.0,
+            timeout=900.0,
         )
-    status = get_agy_status()
+    status = get_agy_status(force_refresh=True)
     return {
         "ok": rc == 0 or status["installed"],
         "output": (out + "\n" + err).strip(),
@@ -237,11 +263,22 @@ def update_agy_cli() -> Dict[str, Any]:
     bin_path = _find_agy()
     if not bin_path:
         return install_agy_cli()
-    rc, out, err = _run_cmd_sync([bin_path, "update"], timeout=120.0)
-    status = get_agy_status()
+    rc, out, err = _run_cmd_sync([bin_path, "update"], timeout=900.0)
+    combined = (out + "\n" + err).strip()
+    if IS_WINDOWS and (rc != 0 or "download interrupted" in combined.lower() or "error:" in combined.lower()):
+        try:
+            from updater import resilient_windows_agy_update_sync
+            ok_w, msg_w = resilient_windows_agy_update_sync(bin_path, 1800.0)
+            if ok_w:
+                status = get_agy_status(force_refresh=True)
+                return {"ok": True, "output": msg_w, "status": status}
+            combined = f"{combined}\n{msg_w}".strip()
+        except Exception:
+            pass
+    status = get_agy_status(force_refresh=True)
     return {
-        "ok": rc == 0,
-        "output": (out + "\n" + err).strip(),
+        "ok": rc == 0 and "download interrupted" not in combined.lower(),
+        "output": combined,
         "status": status,
     }
 
@@ -313,7 +350,7 @@ def get_agent_status() -> Dict[str, Any]:
     agent_dir = _get_agent_dir()
     bot_exists = (agent_dir / "bot.py").is_file()
     version_file = agent_dir / "VERSION.json"
-    version_info = {"bot_version": "unknown", "min_agy_version": "1.5.30", "changelog": ""}
+    version_info = {"bot_version": "unknown", "min_agy_version": "1.6.1", "changelog": ""}
     if version_file.is_file():
         try:
             version_info.update(json.loads(version_file.read_text(encoding="utf-8")))
@@ -339,7 +376,7 @@ def get_agent_status() -> Dict[str, Any]:
         "running": len(pids) > 0,
         "pids": pids,
         "bot_version": version_info.get("bot_version", "unknown"),
-        "min_agy_version": version_info.get("min_agy_version", "1.5.30"),
+        "min_agy_version": version_info.get("min_agy_version", "1.6.1"),
         "changelog": version_info.get("changelog", ""),
         "has_telegram_token": bool(tg_token),
         "telegram_token_masked": _mask_token(tg_token),

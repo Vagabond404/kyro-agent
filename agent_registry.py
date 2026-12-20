@@ -28,7 +28,10 @@ AGENTS_DIR.mkdir(parents=True, exist_ok=True)
 # Curated safe tools list allowed for subagents
 SAFE_TOOLS_WHITELIST = {
     "run_command",
+    "read_file",
     "view_file",
+    "write_file",
+    "edit_file",
     "write_to_file",
     "replace_file_content",
     "multi_replace_file_content",
@@ -42,12 +45,22 @@ SAFE_TOOLS_WHITELIST = {
     "call_mcp_tool",
     "list_resources",
     "read_resource",
+    "list_plugin_accounts",
+    "search_marketplace",
     "open_browser_url",
     "read_browser_page",
     "capture_browser_screenshot",
+    "invoke_subagent",
+    "define_subagent",
+    "manage_subagents",
+    "run_workflow",
+    "swarm",
     "send_message",
     "manage_task",
     "schedule",
+    "update_focus",
+    "update_steps",
+    "ask_question",
     "wait",
 }
 
@@ -70,10 +83,13 @@ DEFAULT_SEED_AGENTS: List[Dict[str, Any]] = [
         "name": "code",
         "display_name": "💻 Code & Execution",
         "description": "Specialist in software engineering, rapid implementation, refactoring, and automated testing.",
-        "model": "gemini-4-hydrogen-medium",
+        "model": "gemini-helium-high",
         "tools": [
             "run_command",
+            "read_file",
             "view_file",
+            "write_file",
+            "edit_file",
             "write_to_file",
             "replace_file_content",
             "list_dir",
@@ -81,7 +97,7 @@ DEFAULT_SEED_AGENTS: List[Dict[str, Any]] = [
         ],
         "enabled": True,
         "instructions": (
-            "You are an expert software engineer powered by Gemini 4 Hydrogen.\n"
+            "You are an expert software engineer powered by Gemini Helium.\n"
             "Mission: Design clean, modular code, implement robust solutions, run unit tests, "
             "and fix issues rapidly before returning reports to the coordinator.\n"
             "Be precise, disciplined, and verify everything with tests."

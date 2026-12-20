@@ -1,10 +1,10 @@
 {
   "project_name": "KYRO",
   "tagline": "Autonomous AI Agent & Mesh Control Center",
-  "bot_version": "1.0.0",
+  "bot_version": "1.0.1",
   "release_channel": "V1.0",
-  "min_agy_version": "1.5.30",
+  "min_agy_version": "1.6.1",
   "repository": "https://github.com/Vagabond404/kyro-agent.git",
   "branch": "main",
-  "changelog": "KYRO v1.0.0 (Official V1 Release — all prior 0.x/5.x builds were Beta): Multi-account Google OAuth pool with seamless quota failover, KYRO Control PC desktop app (Tasks & Background Processes, Usage & Quotas, Setup Wizard, Tailscale/LAN Bridge), Remote Server Control API, Windows universal installer & standalone EXE."
+  "changelog": "KYRO v1.0.1 (Antigravity CLI v1.6.1 & Gemini Helium Update): Full Gemini Helium support across all plans & /helium preset, structured `agy usage --json` live quota engine, resilient Windows CLI manifest updater (bypasses 10m Go HTTP timeout), fixed stream-json cumulative token double-counting, fixed `--model`/`--effort` conflicts & Orchestrator effort crash, updated tool whitelist (`read_file`/`write_file`/`edit_file`/`run_workflow`/`swarm`), and fixed Google account pool snapshot before no-browser logout."
 }

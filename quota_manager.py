@@ -53,6 +53,10 @@ PREMIUM_MODELS = [
 
 # Fast execution & lightweight models with generous throughput limits
 FAST_MODELS = [
+    "gemini-helium-high",
+    "gemini-helium-medium",
+    "gemini-helium-low",
+    "gemini-helium-xhigh",
     "gemini-4-neon-medium",
     "gemini-4-neon-high",
     "gemini-4-neon-low",
@@ -82,33 +86,36 @@ ROLLING_CYCLE_SECONDS = 5 * 3600
 # Estimated rolling token budgets per family by account tier
 TIER_FAMILY_BUDGETS = {
     ACCOUNT_TIER_FREE: {
+        "helium": 2_000_000,     # Gemini Helium is default on Free & available across all plans
+        "hydrogen": 1_500_000,   # Gemini Hydrogen is also available across all plans
         "gemini": 1_000_000,
-        "hydrogen": 0,        # Hydrogen requires Pro or Ultra tier
-        "neon": 0,            # Neon requires Pro or Ultra tier
-        "carbon": 0,          # Carbon requires Ultra tier
-        "argon": 0,           # Argon is not supported on standard Free tier
+        "neon": 0,               # Neon requires Pro or Ultra tier
+        "carbon": 0,             # Carbon requires paid Pro or Ultra tier
+        "argon": 0,              # Argon is Enterprise only
         "orchestrator": 0,
-        "claude": 0,          # Claude is not supported or trial-only on Free tier
+        "claude": 0,             # Claude requires paid Pro or Ultra tier
         "other": 500_000,
     },
     ACCOUNT_TIER_PRO: {
+        "helium": 5_000_000,     # High-efficiency fast executor across all plans
+        "hydrogen": 3_000_000,
+        "neon": 3_000_000,
+        "carbon": 1_000_000,     # Included on paid Google AI Pro within shared Gemini quota
         "gemini": 3_000_000,
-        "hydrogen": 3_000_000, # Dedicated fast execution model for Pro
-        "neon": 3_000_000,     # Dedicated Gemini 4 Neon model for Pro
-        "carbon": 0,          # Carbon is Ultra only
         "argon": 400_000,
-        "orchestrator": 400_000,
-        "claude": 250_000,
+        "orchestrator": 1_000_000,
+        "claude": 500_000,
         "other": 1_000_000,
     },
     ACCOUNT_TIER_ULTRA: {
-        "gemini": 10_000_000,
+        "helium": 15_000_000,
         "hydrogen": 10_000_000,
         "neon": 10_000_000,
-        "carbon": 2_000_000,  # Ultra frontier reasoning model
+        "carbon": 3_000_000,
+        "gemini": 10_000_000,
         "argon": 2_000_000,
-        "orchestrator": 2_000_000,
-        "claude": 1_500_000,
+        "orchestrator": 3_000_000,
+        "claude": 2_000_000,
         "other": 5_000_000,
     },
 }
@@ -197,13 +204,39 @@ class QuotaManager:
             return self._live_quota_cache or {}
 
         import subprocess
-        # 1. Primary: fast native `agy usage` subcommand (added in agy 1.5.30)
+        # 1. Primary: structured `agy usage --json` subcommand (agy 1.5.22+ / 1.6.1+)
+        try:
+            res_j = subprocess.run(
+                [bin_path, "usage", "--json"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=str(WORKSPACE_DIR),
+                timeout=12,
+            )
+            if res_j.returncode == 0 and res_j.stdout:
+                parsed_j = json.loads(res_j.stdout)
+                groups_j = parsed_j.get("command", {}).get("data", {}).get("groups", [])
+                if not groups_j and isinstance(parsed_j.get("groups"), list):
+                    groups_j = parsed_j["groups"]
+                if groups_j:
+                    self._live_quota_cache = {"groups": groups_j, "timestamp": now}
+                    self._live_quota_cache_time = now
+                    return self._live_quota_cache
+        except Exception as e:
+            logger.debug(f"Live agy usage --json error: {e}")
+
+        # 2. Secondary: TSV `agy usage` subcommand
         try:
             res_u = subprocess.run(
                 [bin_path, "usage"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 cwd=str(WORKSPACE_DIR),
                 timeout=12,
             )
@@ -268,10 +301,8 @@ class QuotaManager:
         return {
             "models": {},
             "families": {
-                "gemini": {"tokens_cycle": 0, "requests_cycle": 0, "exhausted_until": 0, "cycle_start": time.time()},
-                "argon": {"tokens_cycle": 0, "requests_cycle": 0, "exhausted_until": 0, "cycle_start": time.time()},
-                "claude": {"tokens_cycle": 0, "requests_cycle": 0, "exhausted_until": 0, "cycle_start": time.time()},
-                "other": {"tokens_cycle": 0, "requests_cycle": 0, "exhausted_until": 0, "cycle_start": time.time()},
+                fam: {"tokens_cycle": 0, "requests_cycle": 0, "exhausted_until": 0, "cycle_start": time.time()}
+                for fam in ("helium", "hydrogen", "neon", "carbon", "orchestrator", "claude", "argon", "gemini", "other")
             },
             "last_reset_day": self._today_str(),
             "detected_tier": ACCOUNT_TIER_AUTO,
@@ -309,7 +340,10 @@ class QuotaManager:
             changed = True
 
         families = self.data.setdefault("families", {})
-        for fam_name in ("gemini", "argon", "claude", "other"):
+        all_family_keys = set(families.keys()) | {
+            "helium", "hydrogen", "neon", "carbon", "orchestrator", "claude", "argon", "gemini", "other"
+        }
+        for fam_name in all_family_keys:
             frec = families.setdefault(fam_name, {
                 "tokens_cycle": 0,
                 "requests_cycle": 0,
@@ -538,19 +572,28 @@ class QuotaManager:
                         return a
             return None
 
-        # 1. Free Tier: Route exclusively to Gemini Flash models
+        # 1. Free Tier: Route exclusively to Free-eligible models (Gemini Helium, Hydrogen, or Flash)
         if is_free_tier:
-            cand = find_match(["gemini-3.8-flash", "gemini-3.8-flash-medium", "gemini-3.8-flash-low"])
+            cand = find_match([
+                "gemini-helium",
+                "gemini-helium-high",
+                "gemini-helium-medium",
+                "gemini-4-hydrogen",
+                "gemini-4-hydrogen-medium",
+                "gemini-3.8-flash",
+                "gemini-3.8-flash-medium",
+                "gemini-3.8-flash-low",
+            ])
             if cand:
                 limited, _ = self.is_rate_limited(cand)
                 if not limited:
-                    return cand, f"Free Plan ➔ {cand} (Flash Generous Quota)"
-            # Fallback to any non-limited model
+                    return cand, f"Free Plan ➔ {cand} (All-Plans Quota)"
+            # Fallback to any non-limited Free-compatible model
             for m in available_model_ids:
-                if not any(k in m for k in ("carbon", "argon", "hydrogen", "neon", "orchestrator", "claude")):
+                if not any(k in m for k in ("carbon", "argon", "neon", "orchestrator", "claude")):
                     return m, f"Free Plan ➔ {m}"
 
-        # 2. Pro / Ultra Plan - Complex Task: Assign Carbon (Ultra), Argon, Orchestrator or Claude
+        # 2. Pro / Ultra Plan - Complex Task: Assign Carbon, Argon, Orchestrator or Claude
         if is_complex:
             # Ultra Tier: First try Carbon (Google DeepMind frontier reasoning)
             if is_ultra:
@@ -560,22 +603,29 @@ class QuotaManager:
                     if not limited:
                         return cand, f"Ultra Frontier Reasoning ➔ {cand} (Gemini Carbon)"
 
-            # Next try Argon (Top Google reasoning)
+            # Next try Argon (Enterprise Google reasoning, if present in catalog)
             cand = find_match(["gemini-4-argon", "gemini-4-argon-medium", "gemini-4-argon-high"])
             if cand:
                 limited, _ = self.is_rate_limited(cand)
                 if not limited:
                     return cand, f"Complex Task ➔ {cand} (Deep Reasoning)"
 
-            # Try Multi-Model Orchestrator (Carbon on Ultra, Neon or Argon on Pro/Ultra)
-            orch_candidates = ["gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-g1-pro"]
+            # Try Multi-Model Orchestrator (Neon or Carbon on Pro/Ultra)
+            orch_candidates = ["gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-g1-pro"]
             if is_ultra:
-                orch_candidates.insert(0, "gemini-pro-orchestrator")
+                orch_candidates = ["gemini-pro-orchestrator", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-argon"]
             for orch_id in orch_candidates:
                 if orch_id in available_model_ids:
                     limited, _ = self.is_rate_limited(orch_id)
                     if not limited:
                         return orch_id, f"Complex Orchestration ➔ {orch_id}"
+
+            # Carbon is also available on paid Pro plans
+            cand = find_match(["gemini-4-carbon", "gemini-4-carbon-medium", "gemini-4-carbon-high"])
+            if cand:
+                limited, _ = self.is_rate_limited(cand)
+                if not limited:
+                    return cand, f"Complex Reasoning ➔ {cand} (Gemini Carbon)"
 
             # Next try Claude (Code & synthesis specialist)
             cand = find_match(["claude-sonnet-5-5", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high"])
@@ -584,8 +634,17 @@ class QuotaManager:
                 if not limited:
                     return cand, f"Technical Task ➔ {cand} (Claude Synthesis)"
 
-            # High-speed Neon / Hydrogen fallback for complex execution
-            cand = find_match(["gemini-4-neon", "gemini-4-neon-high", "gemini-4-neon-medium", "gemini-4-hydrogen", "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium"])
+            # High-speed Helium / Neon / Hydrogen fallback for complex execution
+            cand = find_match([
+                "gemini-helium",
+                "gemini-helium-high",
+                "gemini-4-neon",
+                "gemini-4-neon-high",
+                "gemini-4-neon-medium",
+                "gemini-4-hydrogen",
+                "gemini-4-hydrogen-high",
+                "gemini-4-hydrogen-medium",
+            ])
             if cand:
                 limited, _ = self.is_rate_limited(cand)
                 if not limited:
@@ -596,9 +655,19 @@ class QuotaManager:
             if cand:
                 return cand, f"Heavy Models on Cooldown ➔ {cand} (Resilient Fallback)"
 
-        # 3. Standard / Everyday Query: Use Neon / Hydrogen (if Pro/Ultra) or Flash to preserve reasoning quotas!
+        # 3. Standard / Everyday Query: Use Helium / Neon / Hydrogen to preserve reasoning quotas!
         if not is_free_tier:
-            cand = find_match(["gemini-4-neon", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-hydrogen", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high"])
+            cand = find_match([
+                "gemini-helium",
+                "gemini-helium-high",
+                "gemini-helium-medium",
+                "gemini-4-neon",
+                "gemini-4-neon-medium",
+                "gemini-4-neon-high",
+                "gemini-4-hydrogen",
+                "gemini-4-hydrogen-medium",
+                "gemini-4-hydrogen-high",
+            ])
             if cand:
                 limited, _ = self.is_rate_limited(cand)
                 if not limited:
@@ -666,6 +735,7 @@ class QuotaManager:
         if live_groups:
             group_icons = {
                 "gemini models": "⚡",
+                "gemini helium": "⚡",
                 "gemini 4 neon": "🌟",
                 "gemini 4 hydrogen": "🚀",
                 "gemini 4 carbon": "💎",
@@ -711,7 +781,7 @@ class QuotaManager:
         else:
             # Fallback to local quota calculation if CLI is offline
             family_configs = [
-                ("gemini", "⚡ Gemini (Flash)", "gemini-3.8-flash-medium"),
+                ("helium", "⚡ Helium (Gemini Helium)", "gemini-helium-high"),
                 ("neon", "🌟 Neon (Gemini 4 Neon)", "gemini-4-neon-medium"),
                 ("hydrogen", "🚀 Hydrogen (Gemini 4 Hydrogen)", "gemini-4-hydrogen-medium"),
                 ("carbon", "💎 Carbon (Gemini 4 Carbon)", "gemini-4-carbon-medium"),
@@ -750,6 +820,7 @@ class QuotaManager:
 
         # 2. Per-model breakdown
         known_display_order = [
+            ("gemini-helium-high", "Gemini Helium (High)"),
             ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"),
             ("gemini-4-neon-medium", "Gemini 4 Neon (Medium)"),
             ("gemini-4-carbon-medium", "Gemini 4 Carbon (Medium)"),

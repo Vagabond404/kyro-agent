@@ -1,7 +1,7 @@
-# ⚡ KYRO Agent v1.0 (V1 Official Release) — Autonomous AI Agent & Mesh Control Center
+# ⚡ KYRO Agent v1.0.1 — Autonomous AI Agent & Mesh Control Center
 
 [![Python Version](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Antigravity CLI](https://img.shields.io/badge/antigravity--cli-v1.5.30%2B-orange.svg)](https://antigravity.google)
+[![Antigravity CLI](https://img.shields.io/badge/antigravity--cli-v1.6.1%2B-orange.svg)](https://antigravity.google)
 [![Tests Status](https://img.shields.io/badge/tests-52%20passed-brightgreen.svg)](#running-tests)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#installation--quick-start)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -15,7 +15,7 @@
 
 1. **🤖 KYRO Agent (`bot.py` & `agy_session.py`)**
    - Persistent zero-cold-start `stream-json` engine with live thinking/tool-call streaming on Telegram.
-   - Multi-backend support (`agy`, `claude_code`, `opencode`, `openai_api`, `local`) and smart quota-aware model routing (`Gemini 4 Neon / Hydrogen / Carbon`, `Orchestrator`, `Claude 5.5`).
+   - Multi-backend support (`agy`, `claude_code`, `opencode`, `openai_api`, `local`) and smart quota-aware model routing (`Gemini Helium`, `Gemini 4 Neon / Hydrogen / Carbon`, `Orchestrator`, `Claude 5.5`).
    - Long-term semantic memory (`mem.py`), autonomous scheduler (`tasks.py` / `self_call.py`), multi-agent swarm (`agent_registry.py`), and zero-data-loss self-updater (`updater.py` -> `Vagabond404/kyro-agent`).
 
 2. **🔄 Multi-Account Google Pool (`google_pool.py`)**

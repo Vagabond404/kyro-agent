@@ -81,8 +81,8 @@ def is_version_older(installed: str, required: str) -> bool:
 def load_local_version_manifest() -> Dict[str, Any]:
     """Read local VERSION.json."""
     default_manifest = {
-        "bot_version": "1.0.0",
-        "min_agy_version": "1.5.30",
+        "bot_version": "1.0.1",
+        "min_agy_version": "1.6.1",
         "repository": "https://github.com/Vagabond404/kyro-agent.git",
         "branch": "main",
         "changelog": "",
@@ -187,8 +187,8 @@ async def check_for_updates() -> Dict[str, Any]:
     local_manifest = load_local_version_manifest()
     branch = local_manifest.get("branch", "main")
     repo_url = local_manifest.get("repository", "https://github.com/Vagabond404/kyro-agent.git")
-    local_ver = local_manifest.get("bot_version", "1.0.0")
-    local_min_agy = local_manifest.get("min_agy_version", "1.5.30")
+    local_ver = local_manifest.get("bot_version", "1.0.1")
+    local_min_agy = local_manifest.get("min_agy_version", "1.6.1")
 
     installed_agy = await get_installed_agy_version()
     local_sha = await get_local_git_sha()
@@ -339,10 +339,72 @@ def _restore_user_data(snapshot: Dict[str, Any]) -> None:
             logger.warning(f"Custom commands merge warning: {e}")
 
 
+def resilient_windows_agy_update_sync(target_exe: Optional[str] = None, timeout: float = 1800.0) -> Tuple[bool, str]:
+    """
+    Download and SHA512-verify the latest Windows Antigravity CLI binary directly from Google's official
+    auto-updater manifest using resumable `curl.exe`. Overcomes `agy update`'s internal 10m Go HTTP timeout
+    and `install.ps1` skipping updates when `agy.exe` already exists.
+    """
+    import hashlib
+    import platform
+    import urllib.request
+
+    arch_raw = (os.getenv("PROCESSOR_ARCHITEW6432") or os.getenv("PROCESSOR_ARCHITECTURE") or platform.machine()).upper()
+    plat = "windows_arm64" if "ARM" in arch_raw else "windows_amd64"
+    manifest_url = f"https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{plat}.json"
+
+    try:
+        with urllib.request.urlopen(manifest_url, timeout=20) as resp:
+            manifest = json.loads(resp.read().decode("utf-8"))
+        version = str(manifest.get("version", ""))
+        dl_url = str(manifest.get("url", ""))
+        expected_sha512 = str(manifest.get("sha512", "")).lower().strip()
+        if not dl_url or not expected_sha512:
+            return False, "Invalid manifest returned by Antigravity updater."
+
+        dest_path = Path(target_exe) if target_exe else (Path(os.getenv("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "agy" / "bin" / "agy.exe")
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        staging_dir = Path(os.getenv("LOCALAPPDATA", str(dest_path.parent))) / "antigravity" / "staging"
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        staging_exe = staging_dir / f"agy_{version or 'latest'}.exe"
+
+        curl_bin = shutil.which("curl.exe") or shutil.which("curl")
+        if curl_bin:
+            kwargs: Dict[str, Any] = {
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "text": True,
+                "timeout": timeout,
+            }
+            if IS_WINDOWS:
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            res = subprocess.run(
+                [curl_bin, "-fL", "--retry", "5", "--retry-delay", "2", "-C", "-", "-o", str(staging_exe), dl_url],
+                **kwargs,
+            )
+            if res.returncode != 0:
+                return False, f"curl download failed ({res.returncode}): {res.stderr.strip()}"
+        else:
+            urllib.request.urlretrieve(dl_url, str(staging_exe))
+
+        h = hashlib.sha512()
+        with open(staging_exe, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        if h.hexdigest().lower() != expected_sha512:
+            staging_exe.unlink(missing_ok=True)
+            return False, "SHA512 checksum verification failed."
+
+        os.replace(staging_exe, dest_path)
+        return True, f"Updated Antigravity CLI to v{version} ({dest_path})"
+    except Exception as e:
+        return False, f"Direct manifest update failed: {e}"
+
+
 async def ensure_agy_cli_version(required_version: str, on_progress: Optional[Callable] = None) -> Tuple[bool, str]:
     """
     Check if installed Antigravity CLI (`agy`) satisfies `required_version`.
-    If not, automatically run `agy update` (or the official installer script) and update symlinks.
+    If not, automatically run `agy update` (with direct manifest/installer fallback) and update symlinks.
     """
     installed = await get_installed_agy_version()
     if not is_version_older(installed, required_version):
@@ -355,27 +417,17 @@ async def ensure_agy_cli_version(required_version: str, on_progress: Optional[Ca
 
     bin_path = find_agy_binary()
     if bin_path:
-        await _run_cmd([bin_path, "update"], timeout=120.0)
+        await _run_cmd([bin_path, "update"], timeout=900.0)
 
     installed_after = await get_installed_agy_version()
     if is_version_older(installed_after, required_version):
-        # Fallback to official installer script
+        # Fallback when `agy update` hits its 10m Go HTTP timeout or `agy` isn't installed yet
         if IS_WINDOWS:
-            await _run_cmd(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-Command",
-                    "irm https://antigravity.google/cli/install.ps1 | iex",
-                ],
-                timeout=180.0,
-            )
+            await asyncio.to_thread(resilient_windows_agy_update_sync, bin_path, 1800.0)
         else:
             await _run_cmd(
-                ["bash", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash"],
-                timeout=180.0,
+                ["bash", "-c", "rm -f \"$HOME/.local/bin/agy\" && curl -fsSL https://antigravity.google/cli/install.sh | bash"],
+                timeout=900.0,
             )
             # Ensure global symlink on Linux
             home_agy = Path.home() / ".local" / "bin" / "agy"

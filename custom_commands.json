@@ -264,8 +264,7 @@
     "description": "On-the-fly preset: Orchestrator (Neon) for this turn",
     "template": "{prompt}",
     "overrides": {
-      "model": "gemini-pro-orchestrator-neon",
-      "effort": "medium"
+      "model": "gemini-pro-orchestrator-neon"
     },
     "created_by": "system"
   },
@@ -306,6 +305,15 @@
     "template": "{prompt}",
     "overrides": {
       "backend": "local"
+    },
+    "created_by": "system"
+  },
+  "helium": {
+    "description": "On-the-fly preset: Gemini Helium (High) for rapid focused execution",
+    "template": "{prompt}",
+    "overrides": {
+      "model": "gemini-helium-high",
+      "effort": "high"
     },
     "created_by": "system"
   }

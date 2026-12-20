@@ -33,8 +33,15 @@ from config import (
 from memory_manager import get_relevant_context, auto_extract_and_store_facts
 from resource_governor import governor
 from agent_registry import agent_registry
-from agy_session import agy_session, session_pool, is_quota_error, is_connection_error, is_safety_error
-from i18n import t
+from agy_session import (
+    agy_session,
+    session_pool,
+    is_quota_error,
+    is_connection_error,
+    is_safety_error,
+    resolve_cli_effort,
+)
+from i18n import t, get_user_language
 
 logger = logging.getLogger("agent_runner")
 
@@ -58,11 +65,12 @@ def to_base_model_id(model_id: str) -> str:
 DEFAULT_MODELS_LIST: List[Tuple[str, str]] = [
     ("auto", "🤖 Auto (Smart Task & Quota Routing)"),
     ("gemini-pro-orchestrator-neon", "🎛️ Orchestrator (Neon) [Pro/Ultra]"),
-    ("gemini-pro-orchestrator", "🎛️ Orchestrator (Carbon) [Ultra]"),
-    ("gemini-pro-orchestrator-argon", "🎛️ Orchestrator (Argon) [Pro/Ultra]"),
+    ("gemini-pro-orchestrator", "🎛️ Orchestrator (Carbon) [Pro/Ultra]"),
+    ("gemini-pro-orchestrator-argon", "🎛️ Orchestrator (Argon) [Enterprise]"),
+    ("gemini-helium", "⚡ Gemini Helium [All Plans]"),
     ("gemini-4-neon", "🌟 Gemini 4 Neon [Pro/Ultra]"),
-    ("gemini-4-hydrogen", "🚀 Gemini 4 Hydrogen [Pro/Ultra]"),
-    ("gemini-4-carbon", "💎 Gemini 4 Carbon [Ultra]"),
+    ("gemini-4-hydrogen", "🚀 Gemini 4 Hydrogen [All Plans]"),
+    ("gemini-4-carbon", "💎 Gemini 4 Carbon [Pro/Ultra]"),
     ("claude-sonnet-5-5", "📜 Claude Sonnet 5.5 [Pro/Ultra]"),
     ("claude-opus-5-5", "👑 Claude Opus 5.5 [Pro/Ultra]"),
 ]
@@ -70,26 +78,12 @@ DEFAULT_MODELS_LIST: List[Tuple[str, str]] = [
 _cached_models: List[Tuple[str, str]] = list(DEFAULT_MODELS_LIST)
 _models_fetched_once: bool = False
 
-VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+VALID_EFFORT_LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
 
 
 def resolve_effort_flag(model_name: str, requested_effort: str) -> Optional[str]:
     """Determine whether to pass --effort to `agy` based on model capabilities."""
-    if not requested_effort or requested_effort == "auto":
-        return None
-    eff = requested_effort.lower().strip()
-    if eff not in VALID_EFFORT_LEVELS:
-        return None
-    m = (model_name or "").lower()
-    if "carbon" in m:
-        return eff
-    elif "hydrogen" in m or "neon" in m:
-        return eff if eff in ("low", "medium", "high", "xhigh") else "high"
-    elif "argon" in m or "flash" in m or "claude" in m:
-        return eff if eff in ("low", "medium", "high") else "high"
-    elif "gpt-oss" in m:
-        return None
-    return eff
+    return resolve_cli_effort(model_name, requested_effort)
 
 
 def get_active_mcp_servers_prompt() -> str:
@@ -99,6 +93,7 @@ def get_active_mcp_servers_prompt() -> str:
     Ensures the agent is completely aware of which MCP tools it can invoke.
     """
     candidates = [
+        Path.home() / ".gemini" / "antigravity-cli" / "mcp_config.json",
         Path.home() / ".gemini" / "config" / "mcp_config.json",
         Path.home() / ".gemini" / "antigravity" / "mcp_config.json",
         Path.home() / ".gemini" / "antigravity-ide" / "mcp_config.json",
@@ -157,20 +152,19 @@ def build_system_prompt(settings: dict) -> str:
     if tier_lower == ACCOUNT_TIER_FREE:
         tier_section = """[GOOGLE SUBSCRIPTION CONSTRAINTS - FREE TIER]
 - Current Google Plan: FREE.
-- Available Models: Gemini Flash (`gemini-3.8-flash`).
-- Strict Restrictions: Multi-agent swarms, parallel subagent spawning, and heavy frontier models (Gemini 4 Carbon, Argon, Neon, Hydrogen, Orchestrator, Claude) are NOT available on Free Tier.
+- Available Models: Gemini Helium (`gemini-helium`, default High) and Gemini 4 Hydrogen (`gemini-4-hydrogen`).
+- Strict Restrictions: Multi-agent swarms and paid-tier models (Gemini 4 Carbon, Neon, Orchestrator, Claude 5.5) require Pro or Ultra plans.
 - Mode: Single-agent execution only. Keep reasoning direct, responsive, and quota-efficient."""
     elif tier_lower == ACCOUNT_TIER_PRO:
         tier_section = """[GOOGLE SUBSCRIPTION CONSTRAINTS - PRO TIER]
 - Current Google Plan: PRO.
-- Available Models: Orchestrator (Neon & Argon), Gemini 4 Neon, Gemini 4 Hydrogen (fast execution), Claude Sonnet/Opus 5.5.
-- Swarm & Teamwork: Fully enabled! You can coordinate multi-agent teams using Hydrogen/Neon for coding/execution and Orchestrator/Claude for verification.
-- Strict Restriction: Gemini 4 Carbon (1M input / 1M continuation output tokens) and Orchestrator (Carbon) are reserved for Ultra accounts."""
+- Available Models: Orchestrator (Neon & Carbon), Gemini 4 Neon, Gemini 4 Carbon, Gemini Helium (ultra-fast execution), Gemini 4 Hydrogen, Claude Sonnet/Opus 5.5.
+- Swarm & Teamwork: Fully enabled! You can coordinate multi-agent teams using Gemini Helium / Hydrogen / Neon for rapid coding & parallel subagents, and Carbon / Orchestrator / Claude for deep verification."""
     else:
         tier_section = """[GOOGLE SUBSCRIPTION CONSTRAINTS - ULTRA / ENTERPRISE TIER]
 - Current Google Plan: ULTRA / ENTERPRISE.
-- Available Models: Full access to Gemini 4 Carbon (1M tokens context & output), Orchestrator (Carbon, Neon & Argon), Gemini 4 Neon, Gemini 4 Hydrogen, Claude Opus/Sonnet 5.5, and all models.
-- Swarm & Teamwork: Unlimited frontier multi-agent collaboration with all models and reasoning effort up to `max`."""
+- Available Models: Full access to Gemini 4 Carbon, Orchestrator (Carbon & Neon), Gemini 4 Neon, Gemini Helium, Gemini 4 Hydrogen, Claude Opus/Sonnet 5.5, and all models.
+- Swarm & Teamwork: Maximum quota frontier multi-agent collaboration with all models and reasoning effort up to `xhigh`."""
 
     prompt = f"""[AGENT ROLE & IDENTITY]
 You are {agent_name}, an autonomous personal AI assistant powered by Google Antigravity CLI and connected in real time to Telegram.
@@ -216,8 +210,8 @@ COMMUNICATION & EXECUTION RULES:
    - When Multi-Agent / Swarm is active (Pro & Ultra plans):
      * As Swarm Coordinator, do NOT perform heavy edits yourself inline.
      * Name the swarm: `swarm(action="title", title="...")`.
-     * Spawn workers with specific roles and models: `swarm(action="add", name="coder", model="gemini-4-hydrogen", workspace="share", brief="...")`.
-     * Use `gemini-4-hydrogen` for rapid code generation & test runs, `gemini-4-neon` for fast research/reasoning, and `gemini-4-carbon` (or `claude-opus-5-5` / `gemini-pro-orchestrator`) for deep verification.
+     * Spawn workers with specific roles and models: `swarm(action="add", name="coder", model="gemini-helium-high", workspace="share", brief="...")`.
+     * Use `gemini-helium` or `gemini-4-hydrogen` for rapid code generation, parallel subagents & test runs, `gemini-4-neon` for fast research/reasoning, and `gemini-4-carbon` (or `claude-opus-5-5` / `gemini-pro-orchestrator`) for deep verification.
      * Coordinate on the shared board via `post_message` and `read_board`.
      * You can also use `run_workflow` to fan out automated Python workflow scripts across parallel subagents.
 7. ⚡ EMBEDDED ARM HARDWARE PERFORMANCE (Armbian / TV-Box):
@@ -337,17 +331,14 @@ async def fetch_available_models(force_refresh: bool = False) -> List[Tuple[str,
                 for sfx in ("(High)", "(Medium)", "(Low)", "(XHigh)", "(Max)"):
                     clean_lbl = clean_lbl.replace(sfx, "").strip()
                 if base_id == "gemini-pro-orchestrator":
-                    clean_lbl = "Orchestrator (Carbon) [Ultra]"
-                elif ("carbon" in base_id) and "[Ultra]" not in clean_lbl:
-                    clean_lbl += " [Ultra]"
-                elif ("argon" in base_id or "hydrogen" in base_id or "neon" in base_id or "orchestrator" in base_id or "claude" in base_id) and "[Pro" not in clean_lbl:
+                    clean_lbl = "Orchestrator (Carbon) [Pro/Ultra]"
+                elif ("helium" in base_id or "hydrogen" in base_id) and "[" not in clean_lbl:
+                    clean_lbl += " [All Plans]"
+                elif ("carbon" in base_id or "neon" in base_id or "orchestrator" in base_id or "claude" in base_id) and "[Pro" not in clean_lbl:
                     clean_lbl += " [Pro/Ultra]"
+                elif "argon" in base_id and "[" not in clean_lbl:
+                    clean_lbl += " [Enterprise]"
                 parsed.append((base_id, clean_lbl))
-
-        # Include Ultra models like Carbon if not already present in agy models output
-        if "gemini-4-carbon" not in seen_bases:
-            parsed.append(("gemini-4-carbon", "Gemini 4 Carbon [Ultra]"))
-            seen_bases.add("gemini-4-carbon")
 
         if len(parsed) > 1:
             _cached_models = parsed
@@ -510,9 +501,22 @@ async def manage_remote_control(action: str) -> Tuple[bool, str]:
 
 
 async def update_cli_binary() -> Tuple[bool, str]:
-    """Run `agy update` to update the Antigravity CLI binary to the latest version."""
-    rc, out, err = await run_agy_subcommand(["update"], timeout=300.0)
-    return (rc == 0), (out or err or "Antigravity CLI update completed.")
+    """Run `agy update` to update the Antigravity CLI binary, with resumable manifest fallback on Windows."""
+    rc, out, err = await run_agy_subcommand(["update"], timeout=900.0)
+    combined = f"{out}\n{err}".strip()
+    if rc == 0 and "download interrupted" not in combined.lower() and "error:" not in combined.lower():
+        return True, (combined or "Antigravity CLI update completed.")
+    if IS_WINDOWS:
+        try:
+            from updater import resilient_windows_agy_update_sync
+            bin_path = find_agy_binary(config.AGY_BIN_PATH)
+            ok_fb, msg_fb = await asyncio.to_thread(resilient_windows_agy_update_sync, bin_path, 1800.0)
+            if ok_fb:
+                return True, msg_fb
+            combined = f"{combined}\n{msg_fb}".strip()
+        except Exception as e:
+            combined = f"{combined}\nFallback error: {e}".strip()
+    return (rc == 0), (combined or "Antigravity CLI update completed.")
 
 
 class AgentRunner:
@@ -702,27 +706,29 @@ class AgentRunner:
 
         # Tier Adaptation:
         if account_tier == ACCOUNT_TIER_FREE:
-            # Free Tier: filter out premium and specialized models to avoid instant quota/access failures
+            # Free Tier: Gemini Helium & Gemini 4 Hydrogen (and Flash if present) are available on Free plans
             candidate_models = [
                 m for m in candidate_models
-                if not any(k in m for k in ("carbon", "argon", "hydrogen", "neon", "orchestrator", "claude"))
+                if not any(k in m for k in ("carbon", "argon", "neon", "orchestrator", "claude"))
             ]
             if not candidate_models:
-                candidate_models = [m for m in model_ids if "hydrogen" in m or "neon" in m] or ["gemini-4-hydrogen"]
-        elif account_tier == ACCOUNT_TIER_PRO:
-            # Pro Tier: Carbon is reserved for Ultra accounts
-            candidate_models = [
-                m for m in candidate_models
-                if "carbon" not in m and m != "gemini-pro-orchestrator"
-            ]
+                candidate_models = [m for m in model_ids if "helium" in m or "hydrogen" in m] or ["gemini-helium"]
 
         # GUARANTEE RESILIENCE: Ensure fast execution fallback is ALWAYS present in the candidate chain
-        fast_fallbacks = ["gemini-4-hydrogen", "gemini-4-hydrogen-medium", "gemini-4-neon", "gemini-4-neon-medium", "gemini-3.8-flash"]
+        fast_fallbacks = [
+            "gemini-helium",
+            "gemini-helium-high",
+            "gemini-4-hydrogen",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-neon",
+            "gemini-4-neon-medium",
+            "gemini-3.8-flash",
+        ]
         for ff in fast_fallbacks:
             if ff in model_ids and ff not in candidate_models:
                 candidate_models.append(ff)
         if not candidate_models:
-            candidate_models.append("gemini-4-hydrogen")
+            candidate_models.append("gemini-helium")
 
         governor.start_turn()
         self._is_running_prompt = True
@@ -832,7 +838,6 @@ class AgentRunner:
                         logger.info("Attempting next candidate model after safety block...")
                         continue
 
-                    from config import get_user_language
                     user_lang = get_user_language(user_id) if user_id else "fr"
                     if user_lang == "fr":
                         safety_msg = (
