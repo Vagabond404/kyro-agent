@@ -618,31 +618,28 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   Future<void> _hangupAndSummarize() async {
     if (_ending) return;
     _ending = true;
+    _closed = true;
     _pttHolding = false;
     _pttLocked = false;
-    try {
-      await _speech.stop();
-      await _stopAllAudio();
-      await _stopBgVoiceService();
-      await _wsSub?.cancel();
-      await _ws?.close();
-    } catch (_) {}
-    if (mounted) {
-      setState(() {
-        _state = MascotState.thinking;
-        _statusText = 'Bilan & transcription en cours...';
-      });
-    }
+
     final cid = _callId;
     _callId = null;
+
+    // Fire-and-forget cleanup & summary so Hangup closes the screen INSTANTLY (0ms)
+    unawaited(_stopAllAudio());
+    unawaited(_stopBgVoiceService());
+    try {
+      _speech.stop();
+      _wsSub?.cancel();
+      _ws?.close();
+    } catch (_) {}
     if (cid != null && cid.isNotEmpty) {
-      final rep = await widget.api.endVoiceCall(cid, sendTelegram: true);
-      final bilan = (rep['bilan_text'] ?? '').toString().trim();
-      if (bilan.isNotEmpty) {
-        widget.onTurnComplete?.call('Fin d\'appel', '📋 Bilan envoyé sur Telegram :\n\n$bilan');
-      }
+      unawaited(widget.api.endVoiceCall(cid, sendTelegram: true));
     }
-    if (mounted) Navigator.pop(context);
+
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override

@@ -393,18 +393,11 @@ def _get_or_create_warm_session(session_key: str = "voice_fast", workspace: Opti
         return sess
 
 
-async def prewarm_voice_session(model: str = "gemini-helium-medium") -> bool:
-    """Pre-warm BOTH the ultra-fast conversational lane (hydrogen-low) and Pro action lane (helium-medium)."""
+async def prewarm_voice_session(model: str = "gemini-4-hydrogen-low") -> bool:
+    """Pre-warm ONLY the single lightweight conversational lane so ARM CPU is never thrashed."""
     try:
         fast = _get_or_create_warm_session("voice_fast", FAST_VOICE_WS)
-        pro = _get_or_create_warm_session("voice_pro")
-        pro_model = model if model and "low" not in model else "gemini-helium-medium"
-        res = await asyncio.gather(
-            fast.ensure_warm_process({"model": "gemini-4-hydrogen-low", "effort": "none", "auto_approve": True}),
-            pro.ensure_warm_process({"model": pro_model, "effort": "medium", "auto_approve": True}),
-            return_exceptions=True,
-        )
-        return any(r is True for r in res)
+        return await fast.ensure_warm_process({"model": "gemini-4-hydrogen-low", "effort": "none", "auto_approve": True})
     except Exception:
         return False
 
@@ -604,7 +597,16 @@ def _send_file_to_telegram(file_path: Path, caption: str) -> bool:
 
 
 def finalize_call(session: CallSession, send_telegram: bool = True) -> Dict[str, Any]:
-    session.ended = True
+    with _SESSIONS_LOCK:
+        if session.ended:
+            return {
+                "ok": True,
+                "call_id": session.call_id,
+                "already_finalized": True,
+                "turns_count": len(session.turns),
+                "sent_telegram": False,
+            }
+        session.ended = True
     dur = int(max(0, time.time() - session.started_at))
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 

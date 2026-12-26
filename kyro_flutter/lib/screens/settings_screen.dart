@@ -316,37 +316,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
               const Divider(height: 1),
-              ListTile(
-                title: const Text('Mode micro (Live)', style: TextStyle(fontSize: 14)),
-                subtitle: Text(_voiceMode == 'ptt' ? 'Maintenir appuyé pour parler' : 'Détection vocale auto', style: const TextStyle(fontSize: 12)),
-                trailing: SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'auto', label: Text('Auto')),
-                    ButtonSegment(value: 'ptt', label: Text('PTT')),
-                  ],
-                  selected: {_voiceMode},
-                  onSelectionChanged: (sel) {
-                    setState(() => _voiceMode = sel.first);
-                    _save();
-                  },
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                title: Text('Vitesse vocale (${_voiceRate})', style: const TextStyle(fontSize: 14)),
-                subtitle: Slider(
-                  min: -15,
-                  max: 35,
-                  divisions: 10,
-                  value: (double.tryParse(_voiceRate.replaceAll('%', '').replaceAll('+', '')) ?? 10).clamp(-15, 35),
-                  onChanged: (val) {
-                    final iv = val.round();
-                    setState(() => _voiceRate = iv >= 0 ? '+$iv%' : '$iv%');
-                  },
-                  onChangeEnd: (_) => _save(),
-                ),
-              ),
-              const Divider(height: 1),
               SwitchListTile(
                 title: const Text('Transférer aussi sur Telegram', style: TextStyle(fontSize: 14)),
                 value: _forwardTg,

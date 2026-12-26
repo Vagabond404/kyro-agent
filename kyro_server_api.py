@@ -74,6 +74,13 @@ def _verify_token(authorization: Optional[str] = Header(default=None)) -> None:
 
 app = FastAPI(title="KYRO Remote Server Control API", version="1.0.0")
 
+
+@app.on_event("startup")
+async def _startup_prewarm_voice():
+    import asyncio
+    # Pre-warm the single lightweight voice session once at boot so calls have 0s cold-start
+    asyncio.create_task(kyro_voice_engine.prewarm_voice_session("gemini-4-hydrogen-low"))
+
 MOBILE_APP_DIR = BASE_DIR / "mobile_app"
 if MOBILE_APP_DIR.is_dir():
     app.mount("/app", StaticFiles(directory=str(MOBILE_APP_DIR), html=True), name="mobile_app")
@@ -707,8 +714,15 @@ async def voice_call_end(body: VoiceCallEndPayload):
     import asyncio
     sess = kyro_voice_engine.get_call(body.call_id)
     if sess is None:
-        raise HTTPException(status_code=404, detail="Call session not found.")
-    return await asyncio.to_thread(kyro_voice_engine.finalize_call, sess, body.send_telegram)
+        return {"ok": True, "call_id": body.call_id, "turns_count": 0}
+    # Run summary + Telegram delivery asynchronously so Hangup is instant (0ms wait)
+    asyncio.create_task(asyncio.to_thread(kyro_voice_engine.finalize_call, sess, body.send_telegram))
+    return {
+        "ok": True,
+        "call_id": sess.call_id,
+        "turns_count": len(sess.turns),
+        "queued": True,
+    }
 
 
 @app.websocket("/ws/voice")
