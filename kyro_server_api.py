@@ -674,8 +674,9 @@ async def voice_call_turn(body: VoiceTurnPayload):
         }
 
     sess.add_turn("user", user_text)
-    prompt = kyro_voice_engine.build_voice_prompt(user_text, sess)
-    ok, reply = await kyro_voice_engine.run_agy_turn_warm(prompt, sess.model, 90)
+    ok, reply, lane = await kyro_voice_engine.run_voice_turn_smart(
+        user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
+    )
     sess.add_turn("assistant", reply)
 
     spoken = kyro_voice_engine.clean_text_for_speech(reply, max_chars=550)
@@ -689,6 +690,7 @@ async def voice_call_turn(body: VoiceTurnPayload):
     return {
         "ok": ok,
         "call_id": sess.call_id,
+        "lane": lane,
         "user_text": user_text,
         "reply": reply,
         "spoken_text": spoken,
@@ -775,14 +777,28 @@ async def ws_voice_stream(ws: WebSocket):
                     await ws.send_json({"type": "error", "error": "Empty voice turn."})
                     continue
 
+                if sess.is_duplicate_user_turn(user_text, window_s=3.5):
+                    await ws.send_json({"type": "turn_done", "call_id": sess.call_id, "duplicate": True})
+                    continue
+
+                t0 = _time.time()
                 await ws.send_json({"type": "user_transcript", "text": user_text})
                 await ws.send_json({"type": "status", "state": "thinking"})
                 sess.add_turn("user", user_text)
-                prompt = kyro_voice_engine.build_voice_prompt(user_text, sess)
-                ok, reply = await kyro_voice_engine.run_agy_turn_warm(prompt, sess.model, 90)
+                ok, reply, lane = await kyro_voice_engine.run_voice_turn_smart(
+                    user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
+                )
                 sess.add_turn("assistant", reply)
+                llm_ms = int((_time.time() - t0) * 1000)
 
-                await ws.send_json({"type": "reply", "ok": ok, "text": reply, "call_id": sess.call_id})
+                await ws.send_json({
+                    "type": "reply",
+                    "ok": ok,
+                    "text": reply,
+                    "call_id": sess.call_id,
+                    "lane": lane,
+                    "latency_ms": llm_ms,
+                })
                 sentences = kyro_voice_engine.split_into_sentences(reply)
                 await ws.send_json({"type": "status", "state": "speaking", "chunks": len(sentences)})
                 if sentences:

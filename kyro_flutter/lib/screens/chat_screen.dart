@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -43,6 +44,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scrollCtrl = ScrollController();
   final _speech = SpeechToText();
   final _tts = FlutterTts();
+  final _player = AudioPlayer();
   final _imagePicker = ImagePicker();
 
   final List<ChatAttachment> _pendingAttachments = [];
@@ -52,10 +54,10 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _hasText = false;
 
   static const _suggestions = [
-    ('État du serveur', 'Fais-moi un résumé rapide de l\'état du serveur atlas'),
-    ('Mes tâches', 'Liste mes tâches planifiées et rappelle-moi ce qui est urgent'),
-    ('Brainstorm', 'Propose-moi 3 idées créatives de vidéos courtes'),
-    ('Aide code', 'Explique-moi comment optimiser une app Flutter Android'),
+    ('🖥️ État Atlas', 'Fais-moi un résumé rapide de l\'état du serveur atlas'),
+    ('📋 Tâche en fond', 'Crée une tâche de recherche en arrière-plan et envoie-moi le résultat sur Telegram'),
+    ('📤 Envoi Telegram', 'Vérifie mes derniers fichiers et envoie-moi un résumé sur Telegram'),
+    ('💡 Brainstorm', 'Propose-moi 3 idées créatives de vidéos courtes'),
   ];
 
   @override
@@ -71,6 +73,9 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _initTtsSafe() async {
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _speakingMsgId = null);
+    });
     try {
       await _tts.setLanguage(widget.api.config.ttsLocale);
       _tts.setCompletionHandler(() {
@@ -88,6 +93,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollCtrl.dispose();
     try {
       _speech.stop();
+      _player.dispose();
       _tts.stop();
     } catch (_) {}
     super.dispose();
@@ -267,16 +273,32 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _speakMessage(ChatMessage m) async {
     try {
       if (_speakingMsgId == m.id) {
+        await _player.stop();
         await _tts.stop();
         setState(() => _speakingMsgId = null);
         return;
       }
+      await _player.stop();
       await _tts.stop();
-      await _tts.setLanguage(widget.api.config.ttsLocale);
       setState(() => _speakingMsgId = m.id);
+
+      // Prefer real neural voice MP3 from Atlas
+      final b64 = await widget.api.previewVoice(
+        widget.api.config.voiceId,
+        text: m.text.length > 750 ? m.text.substring(0, 750) : m.text,
+      );
+      if (b64.isNotEmpty && mounted && _speakingMsgId == m.id) {
+        final bytes = base64Decode(b64);
+        final file = File('${Directory.systemTemp.path}/kyro_chat_${DateTime.now().microsecondsSinceEpoch}.mp3');
+        await file.writeAsBytes(bytes, flush: true);
+        await _player.play(DeviceFileSource(file.path));
+        return;
+      }
+
+      await _tts.setLanguage(widget.api.config.ttsLocale);
       await _tts.speak(m.text);
     } catch (_) {
-      setState(() => _speakingMsgId = null);
+      if (mounted) setState(() => _speakingMsgId = null);
     }
   }
 
@@ -465,7 +487,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           children: [
                             LosangeMascot(state: MascotState.thinking, size: 32, primaryColor: primary),
                             const SizedBox(width: 10),
-                            Text('KYRO réfléchit...', style: TextStyle(color: muted, fontSize: 13.5)),
+                            Text('${widget.api.config.agentName} réfléchit...', style: TextStyle(color: muted, fontSize: 13.5)),
                           ],
                         ),
                       );

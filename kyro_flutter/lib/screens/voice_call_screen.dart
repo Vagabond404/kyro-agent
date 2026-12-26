@@ -59,6 +59,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   String _statusText = 'Initialisation...';
   String _liveTranscript = '';
   String _lastReply = '';
+  String _latencyBadge = '';
+  Offset? _pttOrigin;
 
   String get _agentName =>
       widget.api.config.agentName.trim().isEmpty ? 'Atlas' : widget.api.config.agentName.trim();
@@ -112,8 +114,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       } else if (type == 'reply') {
         final reply = (msg['text'] ?? '').toString().trim();
         if (msg['call_id'] != null) _callId = msg['call_id'].toString();
+        final lane = (msg['lane'] ?? 'fast').toString();
+        final ms = (msg['latency_ms'] is num) ? (msg['latency_ms'] as num).toInt() : 0;
+        final sec = ms > 0 ? '${(ms / 1000).toStringAsFixed(1)}s' : '';
+        final laneLabel = lane == 'pro' ? '🧠 Pro' : (lane == 'flash' ? '⚡ Flash' : '⚡ Fast');
         setState(() {
           _lastReply = reply;
+          _latencyBadge = sec.isNotEmpty ? '$laneLabel · $sec' : laneLabel;
         });
         widget.onTurnComplete?.call(_liveTranscript, reply);
       } else if (type == 'audio_chunk') {
@@ -318,23 +325,27 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     await _startListening(clearTranscript: true);
   }
 
-  void _onPttDragUpdate(DragUpdateDetails d) {
-    if (!_pttHolding || _pttLocked) return;
+  void _onPttPointerMove(PointerMoveEvent e) {
+    if (!_pttHolding || _pttLocked || _pttOrigin == null) return;
+    final dy = e.position.dy - _pttOrigin!.dy;
+    final dx = e.position.dx - _pttOrigin!.dx;
     setState(() {
-      _pttDragY += d.delta.dy;
-      _pttDragX += d.delta.dx;
+      _pttDragY = dy;
+      _pttDragX = dx;
     });
-    if (_pttDragY < -44) {
+    if (dy < -42) {
       HapticFeedback.mediumImpact();
       setState(() {
         _pttLocked = true;
         _pttHolding = false;
+        _pttOrigin = null;
         _pttDragY = 0;
         _pttDragX = 0;
         _statusText = '🔒 Enregistrement verrouillé...';
       });
-    } else if (_pttDragX < -75) {
+    } else if (dx < -72) {
       HapticFeedback.heavyImpact();
+      _pttOrigin = null;
       _cancelPttRecording();
     }
   }
@@ -712,7 +723,21 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                   letterSpacing: -0.2,
                 ),
               ),
-              const SizedBox(height: 16),
+              if (_latencyBadge.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: primary.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _latencyBadge,
+                    style: TextStyle(color: primary, fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
 
               // Live transcript / last reply subtitle
               ConstrainedBox(
@@ -798,15 +823,30 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                       fg: _muted ? KyroTokens.amber : textColor,
                       onTap: _toggleMute,
                     ),
-                    GestureDetector(
-                      onTapDown: _voiceMode == 'ptt' ? (_) => _onPttDown() : null,
-                      onTapUp: _voiceMode == 'ptt' ? (_) => _onPttUp() : null,
-                      onTapCancel: _voiceMode == 'ptt' ? _onPttUp : null,
-                      onPanUpdate: _voiceMode == 'ptt' ? _onPttDragUpdate : null,
-                      onPanEnd: _voiceMode == 'ptt' ? (_) => _onPttUp() : null,
-                      onTap: _voiceMode == 'auto' ? _interrupt : null,
+                    Listener(
+                      onPointerDown: (e) {
+                        if (_voiceMode == 'ptt') {
+                          _pttOrigin = e.position;
+                          _onPttDown();
+                        } else {
+                          _interrupt();
+                        }
+                      },
+                      onPointerMove: _voiceMode == 'ptt' ? _onPttPointerMove : null,
+                      onPointerUp: _voiceMode == 'ptt'
+                          ? (_) {
+                              _pttOrigin = null;
+                              _onPttUp();
+                            }
+                          : null,
+                      onPointerCancel: _voiceMode == 'ptt'
+                          ? (_) {
+                              _pttOrigin = null;
+                              _onPttUp();
+                            }
+                          : null,
                       child: Transform.translate(
-                        offset: Offset(_pttDragX.clamp(-50, 0), _pttDragY.clamp(-50, 0)),
+                        offset: Offset(_pttDragX.clamp(-55, 0), _pttDragY.clamp(-55, 0)),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [

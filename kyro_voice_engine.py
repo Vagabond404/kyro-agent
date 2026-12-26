@@ -358,39 +358,145 @@ def build_voice_prompt(user_text: str, session: Optional[CallSession]) -> str:
 
 _WARM_SESSIONS_LOCK = threading.Lock()
 _WARM_SESSIONS: Dict[str, Any] = {}
+FAST_VOICE_WS = Path("/tmp/kyro_voice_fast_ws")
+FAST_VOICE_WS.mkdir(parents=True, exist_ok=True)
+
+_ACTION_RE = re.compile(
+    r"\b("
+    r"fichier|fichiers|file|files|envoie|envoyer|send|telegram|t[âa]che|t[âa]ches|task|tasks|"
+    r"rappel|remind|programme|planifie|schedule|cron|sous-?agent|subagent|agent|swarm|"
+    r"serveur|server|docker|pc|windows|clique|click|screenshot|[ée]cran|screen|"
+    r"code|script|python|flutter|git|github|commit|push|build|apk|exe|compile|"
+    r"recherche|cherche|search|web|internet|m[ée]t[ée]o|weather|news|actualit[ée]|"
+    r"cr[ée]e|cr[ée]er|modifie|modifier|supprime|supprimer|lance|lancer|ex[ée]cute|red[ée]marre|"
+    r"pdf|photo|image|vid[ée]o|audio|mp3|bilan|calendrier|calendar|mail|email|gmail|"
+    r"taobao|vet|minecraft|chameleon|nugget|svarak|resolvepad|kit|becurious|solidtime|affine|jellyfin|kavita"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
-def _get_or_create_warm_session(session_key: str = "voice_live"):
+def needs_pro_agent(user_text: str) -> bool:
+    """Return True if the spoken request needs tools, files, subagents, web, or PC/Telegram actions."""
+    return bool(_ACTION_RE.search(user_text or ""))
+
+
+def _get_or_create_warm_session(session_key: str = "voice_fast", workspace: Optional[Path] = None):
     with _WARM_SESSIONS_LOCK:
         sess = _WARM_SESSIONS.get(session_key)
         if sess is None:
             from agy_session import AgySession
             from config import WORKSPACE_DIR
-            ws = WORKSPACE_DIR if WORKSPACE_DIR.exists() else BASE_DIR
+            ws = workspace or (WORKSPACE_DIR if WORKSPACE_DIR.exists() else BASE_DIR)
             sess = AgySession(session_key=session_key, default_workspace=ws)
             _WARM_SESSIONS[session_key] = sess
         return sess
 
 
-async def prewarm_voice_session(model: str = "gemini-helium-low") -> bool:
-    """Start or verify a warm persistent agy process so live voice turns skip cold boot."""
+async def prewarm_voice_session(model: str = "gemini-helium-medium") -> bool:
+    """Pre-warm BOTH the ultra-fast conversational lane (hydrogen-low) and Pro action lane (helium-medium)."""
     try:
-        warm = _get_or_create_warm_session("voice_live")
-        settings = {"model": model or "gemini-helium-low", "effort": "none", "auto_approve": True}
-        return await warm.ensure_warm_process(settings)
+        fast = _get_or_create_warm_session("voice_fast", FAST_VOICE_WS)
+        pro = _get_or_create_warm_session("voice_pro")
+        pro_model = model if model and "low" not in model else "gemini-helium-medium"
+        res = await asyncio.gather(
+            fast.ensure_warm_process({"model": "gemini-4-hydrogen-low", "effort": "none", "auto_approve": True}),
+            pro.ensure_warm_process({"model": pro_model, "effort": "medium", "auto_approve": True}),
+            return_exceptions=True,
+        )
+        return any(r is True for r in res)
     except Exception:
         return False
 
 
-async def run_agy_turn_warm(prompt: str, model: str, timeout_sec: int = 90) -> tuple[bool, str]:
-    """Execute a voice turn on the persistent warm agy session, falling back to cold run if needed."""
+async def _try_direct_gemini_fast(prompt: str) -> Optional[str]:
+    """Optional sub-second direct Gemini Flash path when GEMINI_API_KEY is configured in .env."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        env_file = BASE_DIR / ".env"
+        if env_file.is_file():
+            for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("GEMINI_API_KEY="):
+                    api_key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    if not api_key:
+        return None
     try:
-        warm = _get_or_create_warm_session("voice_live")
-        # Force low-latency reasoning effort for live voice calls
-        fast_model = model or "gemini-helium-low"
-        if fast_model in ("gemini-helium-high", "gemini-helium-medium"):
-            fast_model = "gemini-helium-low"
-        settings = {"model": fast_model, "effort": "none", "auto_approve": True}
+        import aiohttp
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"maxOutputTokens": 120, "temperature": 0.6, "thinkingConfig": {"thinkingBudget": 0}},
+        }
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as http:
+            async with http.post(url, json=payload) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.json()
+                parts = data["candidates"][0]["content"]["parts"]
+                txt = "".join(p.get("text", "") for p in parts).strip()
+                return txt or None
+    except Exception:
+        return None
+
+
+async def run_voice_turn_smart(
+    user_text: str,
+    session: Optional[CallSession],
+    pro_model: str = "gemini-helium-medium",
+    timeout_sec: int = 90,
+) -> tuple[bool, str, str]:
+    """
+    Dual-lane smart voice router:
+    - 'fast' lane (Direct Gemini Flash if key set, else warm agy gemini-4-hydrogen-low in empty ws):
+      ultra-low latency for natural conversation.
+    - 'pro' lane (warm agy gemini-helium-medium in full workspace):
+      automatically used whenever tools, subagents, tasks, Telegram, files, web, or PC control are needed.
+    Returns (ok, reply_text, lane_name).
+    """
+    prompt = build_voice_prompt(user_text, session)
+    if needs_pro_agent(user_text):
+        try:
+            pro = _get_or_create_warm_session("voice_pro")
+            resolved_pro = pro_model if pro_model and "low" not in pro_model else "gemini-helium-medium"
+            res_text, ok, _ = await pro.execute_turn(
+                prompt,
+                {"model": resolved_pro, "effort": "medium", "auto_approve": True},
+                timeout=float(timeout_sec),
+            )
+            if res_text and res_text.strip():
+                return ok, res_text.strip(), "pro"
+        except Exception:
+            pass
+        ok, rep = await asyncio.to_thread(run_agy_turn, prompt, pro_model or "gemini-helium-medium", timeout_sec)
+        return ok, rep, "pro"
+
+    # Conversational Fast Lane
+    direct = await _try_direct_gemini_fast(prompt)
+    if direct:
+        return True, direct, "flash"
+
+    try:
+        fast = _get_or_create_warm_session("voice_fast", FAST_VOICE_WS)
+        res_text, ok, _ = await fast.execute_turn(
+            prompt,
+            {"model": "gemini-4-hydrogen-low", "effort": "none", "auto_approve": True},
+            timeout=float(min(timeout_sec, 45)),
+        )
+        if res_text and res_text.strip():
+            return ok, res_text.strip(), "fast"
+    except Exception:
+        pass
+
+    ok, rep = await asyncio.to_thread(run_agy_turn, prompt, "gemini-4-hydrogen-low", 45)
+    return ok, rep, "fast"
+
+
+async def run_agy_turn_warm(prompt: str, model: str, timeout_sec: int = 90) -> tuple[bool, str]:
+    """Backwards-compatible warm turn helper."""
+    try:
+        warm = _get_or_create_warm_session("voice_pro")
+        settings = {"model": model or "gemini-helium-medium", "effort": "none", "auto_approve": True}
         res_text, ok, _ = await warm.execute_turn(prompt, settings, timeout=float(timeout_sec))
         if res_text and res_text.strip():
             return ok, res_text.strip()
