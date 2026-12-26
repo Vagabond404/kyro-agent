@@ -78,6 +78,10 @@ MOBILE_APP_DIR = BASE_DIR / "mobile_app"
 if MOBILE_APP_DIR.is_dir():
     app.mount("/app", StaticFiles(directory=str(MOBILE_APP_DIR), html=True), name="mobile_app")
 
+DOWNLOADS_DIR = BASE_DIR / "tmp" / "kyro_release"
+DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/downloads", StaticFiles(directory=str(DOWNLOADS_DIR)), name="downloads")
+
 
 @app.get("/")
 def root_redirect():
@@ -593,7 +597,8 @@ async def voice_transcribe(body: VoiceTranscribePayload):
 
 
 @app.post("/api/voice/call/start", dependencies=[Depends(_verify_token)])
-def voice_call_start(body: VoiceCallStartPayload):
+async def voice_call_start(body: VoiceCallStartPayload):
+    import asyncio
     sess = kyro_voice_engine.start_call(
         agent_name=body.agent_name,
         model=body.model,
@@ -601,6 +606,8 @@ def voice_call_start(body: VoiceCallStartPayload):
         rate=body.rate,
         source=body.source,
     )
+    # Pre-warm persistent agy process in background so turn 1 is fast
+    asyncio.create_task(kyro_voice_engine.prewarm_voice_session(sess.model))
     return {
         "ok": True,
         "call_id": sess.call_id,
@@ -647,9 +654,24 @@ async def voice_call_turn(body: VoiceTurnPayload):
     if not user_text:
         return {"ok": False, "error": "Aucun audio ou texte détecté.", "call_id": sess.call_id}
 
+    if sess.is_duplicate_user_turn(user_text, window_s=4.0):
+        return {
+            "ok": True,
+            "duplicate": True,
+            "call_id": sess.call_id,
+            "user_text": user_text,
+            "reply": "",
+            "spoken_text": "",
+            "audio_mime": "audio/mpeg",
+            "audio_b64": "",
+            "voice": sess.voice,
+            "latency_ms": 0,
+            "turns_count": len(sess.turns),
+        }
+
     sess.add_turn("user", user_text)
     prompt = kyro_voice_engine.build_voice_prompt(user_text, sess)
-    ok, reply = await asyncio.to_thread(kyro_voice_engine.run_agy_turn, prompt, sess.model, 120)
+    ok, reply = await kyro_voice_engine.run_agy_turn_warm(prompt, sess.model, 90)
     sess.add_turn("assistant", reply)
 
     spoken = kyro_voice_engine.clean_text_for_speech(reply, max_chars=900)
@@ -753,7 +775,7 @@ async def ws_voice_stream(ws: WebSocket):
                 await ws.send_json({"type": "status", "state": "thinking"})
                 sess.add_turn("user", user_text)
                 prompt = kyro_voice_engine.build_voice_prompt(user_text, sess)
-                ok, reply = await asyncio.to_thread(kyro_voice_engine.run_agy_turn, prompt, sess.model, 120)
+                ok, reply = await kyro_voice_engine.run_agy_turn_warm(prompt, sess.model, 90)
                 sess.add_turn("assistant", reply)
 
                 await ws.send_json({"type": "reply", "ok": ok, "text": reply, "call_id": sess.call_id})

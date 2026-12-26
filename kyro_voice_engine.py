@@ -227,6 +227,19 @@ class CallSession:
     started_iso: str
     turns: List[CallTurn] = field(default_factory=list)
     ended: bool = False
+    last_user_text: str = ""
+    last_user_ts: float = 0.0
+
+    def is_duplicate_user_turn(self, text: str, window_s: float = 4.0) -> bool:
+        norm = re.sub(r"\s+", " ", (text or "").strip().lower())
+        if not norm:
+            return True
+        now = time.time()
+        if norm == self.last_user_text and (now - self.last_user_ts) <= window_s:
+            return True
+        self.last_user_text = norm
+        self.last_user_ts = now
+        return False
 
     def add_turn(self, role: str, text: str) -> CallTurn:
         t = CallTurn(
@@ -326,6 +339,45 @@ def build_voice_prompt(user_text: str, session: Optional[CallSession]) -> str:
         parts.append("\n[RECENT CALL CONTEXT]\n" + history)
     parts.append("\n[USER SPOKE]\n" + user_text.strip())
     return "\n".join(parts)
+
+
+_WARM_SESSIONS_LOCK = threading.Lock()
+_WARM_SESSIONS: Dict[str, Any] = {}
+
+
+def _get_or_create_warm_session(session_key: str = "voice_live"):
+    with _WARM_SESSIONS_LOCK:
+        sess = _WARM_SESSIONS.get(session_key)
+        if sess is None:
+            from agy_session import AgySession
+            from config import WORKSPACE_DIR
+            ws = WORKSPACE_DIR if WORKSPACE_DIR.exists() else BASE_DIR
+            sess = AgySession(session_key=session_key, default_workspace=ws)
+            _WARM_SESSIONS[session_key] = sess
+        return sess
+
+
+async def prewarm_voice_session(model: str = "gemini-helium-medium") -> bool:
+    """Start or verify a warm persistent agy process so live voice turns skip cold boot."""
+    try:
+        warm = _get_or_create_warm_session("voice_live")
+        settings = {"model": model or "gemini-helium-medium", "auto_approve": True}
+        return await warm.ensure_warm_process(settings)
+    except Exception:
+        return False
+
+
+async def run_agy_turn_warm(prompt: str, model: str, timeout_sec: int = 90) -> tuple[bool, str]:
+    """Execute a voice turn on the persistent warm agy session, falling back to cold run if needed."""
+    try:
+        warm = _get_or_create_warm_session("voice_live")
+        settings = {"model": model or "gemini-helium-medium", "auto_approve": True}
+        res_text, ok, _ = await warm.execute_turn(prompt, settings, timeout=float(timeout_sec))
+        if res_text and res_text.strip():
+            return ok, res_text.strip()
+    except Exception:
+        pass
+    return await asyncio.to_thread(run_agy_turn, prompt, model, timeout_sec)
 
 
 def run_agy_turn(prompt: str, model: str, timeout_sec: int = 120) -> tuple[bool, str]:

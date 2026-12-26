@@ -29,6 +29,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   MascotState _state = MascotState.idle;
   bool _muted = false;
   bool _closed = false;
+  bool _sending = false;
   bool _speechReady = false;
   bool _ending = false;
   String? _callId;
@@ -140,11 +141,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   Future<void> _sendTurn(String text) async {
-    if (_closed || _state == MascotState.thinking) return;
+    if (_closed || _sending || _state == MascotState.thinking) return;
+    _sending = true;
     try {
       await _speech.stop();
     } catch (_) {}
-    if (!mounted) return;
+    if (!mounted) {
+      _sending = false;
+      return;
+    }
     setState(() {
       _state = MascotState.thinking;
       _statusText = 'Réflexion...';
@@ -156,7 +161,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       text: text,
       model: widget.model,
     );
+    _sending = false;
     if (_closed || !mounted) return;
+    if (res['duplicate'] == true) {
+      if (!_muted) _startListening();
+      return;
+    }
     if (res['call_id'] != null) {
       _callId = res['call_id'].toString();
     }
