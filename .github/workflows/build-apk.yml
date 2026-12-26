@@ -101,7 +101,25 @@ jobs:
                   t = re.sub(r"(id\s*\(?\"org\.jetbrains\.kotlin\.android\"\)?\s*version\s*\")1\.[0-9]+\.[0-9]+(\")", r"\g<1>2.2.20\g<2>", t)
                   p.write_text(t)
 
-          # 3. Patch AndroidManifest.xml with KYRO label, roundIcon, permissions, and TTS/STT queries
+          # 3. Force compileSdk 36 on all Android library subprojects (prevents AAR metadata mismatch)
+          for name in ["android/build.gradle.kts"]:
+              p = pathlib.Path(name)
+              if p.exists():
+                  t = p.read_text()
+                  patch = """
+          subprojects {
+              afterEvaluate {
+                  val ext = extensions.findByName("android")
+                  if (ext is com.android.build.gradle.BaseExtension) {
+                      ext.compileSdkVersion(36)
+                  }
+              }
+          }
+          """
+                  if "ext.compileSdkVersion(36)" not in t:
+                      p.write_text(t + patch)
+
+          # 4. Patch AndroidManifest.xml with KYRO label, roundIcon, permissions, and TTS/STT queries
           mp = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           if mp.exists():
               mt = mp.read_text()
