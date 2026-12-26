@@ -78,10 +78,14 @@ class _KyroAppState extends State<KyroApp> {
     if (nav == null) return;
     _voiceScreenOpen = true;
     nav
-        .push(MaterialPageRoute(
-          builder: (_) => VoiceCallScreen(
+        .push(PageRouteBuilder(
+          opaque: false,
+          barrierColor: Colors.transparent,
+          transitionDuration: const Duration(milliseconds: 220),
+          pageBuilder: (_, __, ___) => VoiceCallScreen(
             api: _api,
             model: _config.model,
+            overlayMode: true,
             onTurnComplete: (userText, assistantText) {
               final now = DateTime.now();
               setState(() {
@@ -101,6 +105,7 @@ class _KyroAppState extends State<KyroApp> {
               _persistSessions();
             },
           ),
+          transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
         ))
         .whenComplete(() => _voiceScreenOpen = false);
   }

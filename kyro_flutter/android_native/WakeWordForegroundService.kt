@@ -259,16 +259,16 @@ class WakeWordForegroundService : Service() {
         }
 
         val clean = rawKeyword.trim().ifEmpty { "Atlas" }
-        val phrases = linkedSetOf(clean, "HEY $clean", "OK $clean")
+        val phrases = linkedSetOf(clean, "HEY $clean", "OK $clean", "AT LAS", "HELLO $clean")
         val lines = mutableListOf<String>()
         for (p in phrases) {
             val tok = tokenizePhrase(p)
             if (tok.isNotBlank()) {
-                lines.add("$tok :1.5 #0.30 @$p")
+                lines.add("$tok :1.2 #0.18 @$p")
             }
         }
         if (lines.isEmpty()) {
-            lines.add("\u2581AT LA S :1.5 #0.30 @Atlas")
+            lines.add("\u2581AT LA S :1.2 #0.18 @Atlas")
         }
         val kwFile = File(modelDir, "keywords.txt")
         kwFile.writeText(lines.joinToString("\n") + "\n")
@@ -293,13 +293,21 @@ class WakeWordForegroundService : Service() {
             modelConfig = modelConfig,
             maxActivePaths = 4,
             keywordsFile = kwFile.absolutePath,
-            keywordsScore = 1.5f,
-            keywordsThreshold = 0.28f,
+            keywordsScore = 1.2f,
+            keywordsThreshold = 0.18f,
         )
         return KeywordSpotter(assetManager = null, config = config)
     }
 
     private fun onWakeTriggered(keyword: String) {
+        try {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 85)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 160)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try { tg.release() } catch (_: Exception) {}
+            }, 350)
+        } catch (_: Exception) {}
+
         try {
             val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

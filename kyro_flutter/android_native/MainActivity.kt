@@ -1,6 +1,11 @@
 package com.kyro.kyro_mobile
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,8 +19,42 @@ class MainActivity : FlutterActivity() {
     private val VOICE_CHANNEL = "com.kyro.kyro_mobile/voice_service"
     private val WAKE_CHANNEL = "com.kyro.kyro_mobile/wake_word"
     private val PHONE_CHANNEL = "com.kyro.kyro_mobile/phone_control"
+    private val REQ_MIC = 4041
     private var wakeChannel: MethodChannel? = null
+    private var pendingMicResult: MethodChannel.Result? = null
     private var pendingOpenVoice: Boolean = false
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MIC) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingMicResult?.success(granted)
+            pendingMicResult = null
+        }
+    }
+
+    private fun playWakeChime() {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 85)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 160)
+            Handler(Looper.getMainLooper()).postDelayed({
+                try { tg.release() } catch (_: Exception) {}
+            }, 350)
+        } catch (_: Exception) {}
+    }
+
+    private fun forceLoudSpeaker() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.mode = AudioManager.MODE_NORMAL
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = true
+        } catch (_: Exception) {}
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +77,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
+                    forceLoudSpeaker()
                     val agentName = call.argument<String>("agent_name") ?: "Atlas"
                     val intent = Intent(this, VoiceCallForegroundService::class.java).apply {
                         action = VoiceCallForegroundService.ACTION_START
@@ -61,6 +101,14 @@ class MainActivity : FlutterActivity() {
                     } catch (_: Exception) {
                         result.success(false)
                     }
+                }
+                "setSpeakerLoud" -> {
+                    forceLoudSpeaker()
+                    result.success(true)
+                }
+                "playChime" -> {
+                    playWakeChime()
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }
@@ -105,6 +153,26 @@ class MainActivity : FlutterActivity() {
                         val was = pendingOpenVoice
                         pendingOpenVoice = false
                         result.success(was)
+                    }
+                    "hasMicPermission" -> {
+                        val hasMic = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        result.success(hasMic)
+                    }
+                    "requestMicPermission" -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else {
+                            pendingMicResult = result
+                            val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                arrayOf(Manifest.permission.RECORD_AUDIO)
+                            }
+                            requestPermissions(perms, REQ_MIC)
+                        }
                     }
                     else -> result.notImplemented()
                 }

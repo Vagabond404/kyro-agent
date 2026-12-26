@@ -809,6 +809,34 @@ async def ws_voice_stream(ws: WebSocket):
                 await ws.send_json({"type": "user_transcript", "text": user_text})
                 await ws.send_json({"type": "status", "state": "thinking"})
                 sess.add_turn("user", user_text)
+
+                # Instant progressive feedback: if this turn needs the slower Pro agent/tools,
+                # speak a short natural ack IMMEDIATELY instead of leaving dead silence!
+                rate = str(msg.get("rate") or sess.rate or "+10%")
+                if kyro_voice_engine.needs_pro_agent(user_text):
+                    ack_text = kyro_voice_engine.pick_pro_ack(user_text)
+                    await ws.send_json({
+                        "type": "progress_note",
+                        "text": ack_text,
+                        "call_id": sess.call_id,
+                    })
+                    try:
+                        ack_mp3 = await kyro_voice_engine.synthesize_mp3_bytes(
+                            ack_text, voice=sess.voice, rate=rate
+                        )
+                        if ack_mp3:
+                            await ws.send_json({
+                                "type": "audio_chunk",
+                                "index": -1,
+                                "total": 1,
+                                "is_ack": True,
+                                "text": ack_text,
+                                "audio_mime": "audio/mpeg",
+                                "data_b64": base64.b64encode(ack_mp3).decode("ascii"),
+                            })
+                    except Exception:
+                        pass
+
                 ok, raw_reply, lane = await kyro_voice_engine.run_voice_turn_smart(
                     user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
                 )
@@ -831,7 +859,6 @@ async def ws_voice_stream(ws: WebSocket):
                 await ws.send_json({"type": "status", "state": "speaking", "chunks": len(sentences)})
                 if sentences:
                     # Prefetch ALL sentences concurrently so chunk 2, 3... are ready BEFORE chunk 1 finishes playing (gapless!)
-                    rate = str(msg.get("rate") or sess.rate or "+10%")
                     tasks = [
                         asyncio.create_task(
                             kyro_voice_engine.synthesize_mp3_bytes(sent, voice=sess.voice, rate=rate)

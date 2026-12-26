@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/kyro_api.dart';
 import '../services/phone_control.dart';
 import '../theme.dart';
@@ -48,6 +49,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _testStatus;
   bool _testOk = false;
   bool _a11yEnabled = false;
+  bool _hasMicPerm = false;
+  static const _wakeChannel = MethodChannel('com.kyro.kyro_mobile/wake_word');
 
   @override
   void initState() {
@@ -70,7 +73,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _refreshA11y() async {
     final enabled = await PhoneControl.isAccessibilityEnabled();
-    if (mounted) setState(() => _a11yEnabled = enabled);
+    bool mic = false;
+    try {
+      mic = (await _wakeChannel.invokeMethod<bool>('hasMicPermission')) == true;
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _a11yEnabled = enabled;
+        _hasMicPerm = mic;
+      });
+    }
   }
 
   @override
@@ -193,10 +205,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               SwitchListTile(
                 title: Text('Écoute « ${_nameCtrl.text.trim().isEmpty ? 'Atlas' : _nameCtrl.text.trim()} » 24/7 (Sherpa-ONNX)', style: const TextStyle(fontSize: 14)),
-                subtitle: const Text('Hors-ligne · Dis son nom pour ouvrir l\'appel vocal', style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  !_wakeWord
+                      ? 'Désactivé · Dis son nom pour ouvrir l\'overlay vocal'
+                      : (_hasMicPerm
+                          ? '🟢 Micro autorisé · Écoute active en arrière-plan'
+                          : '🟡 Permission micro requise — active le bouton pour autoriser'),
+                  style: const TextStyle(fontSize: 12),
+                ),
                 value: _wakeWord,
-                onChanged: (v) {
-                  setState(() => _wakeWord = v);
+                onChanged: (v) async {
+                  if (v) {
+                    bool ok = false;
+                    try {
+                      ok = (await _wakeChannel.invokeMethod<bool>('requestMicPermission')) == true;
+                    } catch (_) {}
+                    if (mounted) {
+                      setState(() {
+                        _hasMicPerm = ok;
+                        _wakeWord = ok;
+                      });
+                    }
+                    if (!ok && mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Autorise le micro pour activer la détection vocale.')),
+                      );
+                    }
+                  } else {
+                    setState(() => _wakeWord = false);
+                  }
                   _save();
                 },
               ),

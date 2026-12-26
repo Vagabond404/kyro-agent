@@ -384,6 +384,29 @@ def get_call(call_id: Optional[str]) -> Optional[CallSession]:
         return _SESSIONS.get(call_id)
 
 
+import random
+
+_PRO_ACK_FR = [
+    "OK, c'est lancé, je regarde ça tout de suite.",
+    "C'est parti, je cherche pour toi.",
+    "Je m'en occupe, un instant.",
+    "D'accord, je lance la recherche.",
+]
+_PRO_ACK_EN = [
+    "Got it, checking that right now.",
+    "On it, looking into it now.",
+    "Sure, give me a second.",
+]
+
+
+def pick_pro_ack(user_text: str) -> str:
+    """Return a short natural immediate spoken acknowledgement before a slower Pro tool turn."""
+    low = (user_text or "").lower()
+    en_hints = ("what", "show", "find", "search", "open", "create", "check", "send", "the ", "my ", "please")
+    is_en = sum(1 for h in en_hints if h in low) >= 2 and not any(c in low for c in "éèêàùçôî")
+    return random.choice(_PRO_ACK_EN if is_en else _PRO_ACK_FR)
+
+
 def build_voice_prompt(user_text: str, session: Optional[CallSession]) -> str:
     agent_name = session.agent_name if session else "KYRO"
     history = session.build_history_snippet() if session else ""
@@ -391,6 +414,7 @@ def build_voice_prompt(user_text: str, session: Optional[CallSession]) -> str:
         f"[LIVE VOICE CALL MODE — {agent_name}]",
         "You are speaking live on a voice call with the user.",
         "Reply ultra-fast and concisely: 1 to 2 short natural sentences max (~15-30 words) unless the user explicitly asks for a detailed explanation.",
+        "Jump straight to the result — do NOT start with filler like 'OK je vais chercher' or 'Un instant' because the app already spoke an instant acknowledgement.",
         "No Markdown, no bullet lists, no emojis.",
         "Reply in the exact same language the user speaks (French or English).",
         "If the user asks you to run a tool, spawn a subagent, schedule a task, or send a file on Telegram, do it and confirm in 1 short sentence.",

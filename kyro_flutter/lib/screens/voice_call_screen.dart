@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,12 +18,14 @@ import '../widgets/losange_mascot.dart';
 class VoiceCallScreen extends StatefulWidget {
   final KyroApi api;
   final String model;
+  final bool overlayMode;
   final void Function(String userText, String assistantText)? onTurnComplete;
 
   const VoiceCallScreen({
     super.key,
     required this.api,
     required this.model,
+    this.overlayMode = false,
     this.onTurnComplete,
   });
 
@@ -65,6 +68,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   String _latencyBadge = '';
   String _actionBadge = '';
   Offset? _pttOrigin;
+  Timer? _idleTimer;
 
   String get _agentName =>
       widget.api.config.agentName.trim().isEmpty ? 'Atlas' : widget.api.config.agentName.trim();
@@ -76,11 +80,34 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _voiceMode = widget.api.config.voiceMode;
     _startBgVoiceService();
     _configureBgAudio();
+    if (widget.overlayMode) {
+      unawaited(_playChime());
+    }
     _player.onPlayerComplete.listen((_) {
       _playingChunk = false;
       _playNextQueuedChunk();
     });
+    _resetIdleTimer();
     _boot();
+  }
+
+  Future<void> _playChime() async {
+    try {
+      await _voiceSvcChannel.invokeMethod('playChime');
+    } catch (_) {}
+  }
+
+  void _resetIdleTimer() {
+    _idleTimer?.cancel();
+    if (!widget.overlayMode) return;
+    _idleTimer = Timer(const Duration(seconds: 20), () {
+      if (_closed || !mounted) return;
+      if (_state == MascotState.thinking || _state == MascotState.speaking || _pttHolding || _pttLocked || _sending) {
+        _resetIdleTimer();
+        return;
+      }
+      _hangupAndSummarize();
+    });
   }
 
   Future<void> _startBgVoiceService() async {
@@ -97,13 +124,16 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   Future<void> _configureBgAudio() async {
     try {
+      await _voiceSvcChannel.invokeMethod('setSpeakerLoud');
+      await _player.setVolume(1.0);
       await _player.setAudioContext(AudioContext(
         android: const AudioContextAndroid(
           isSpeakerphoneOn: true,
           stayAwake: true,
-          contentType: AndroidContentType.speech,
-          usageType: AndroidUsageType.voiceCommunication,
-          audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+          // Use MEDIA stream (loud bottom speakerphone) instead of quiet earpiece voiceCommunication stream!
+          contentType: AndroidContentType.music,
+          usageType: AndroidUsageType.media,
+          audioFocus: AndroidAudioFocus.gainTransient,
         ),
       ));
     } catch (_) {}
@@ -143,6 +173,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       final type = (msg['type'] ?? '').toString();
       if (type == 'started') {
         _callId = msg['call_id']?.toString() ?? _callId;
+      } else if (type == 'progress_note') {
+        final note = (msg['text'] ?? '').toString().trim();
+        if (note.isNotEmpty) {
+          _resetIdleTimer();
+          setState(() {
+            _statusText = note;
+            _lastReply = note;
+          });
+        }
       } else if (type == 'reply') {
         final reply = (msg['text'] ?? '').toString().trim();
         if (msg['call_id'] != null) _callId = msg['call_id'].toString();
@@ -224,6 +263,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   void _onSpeakingFinished() {
     if (_closed || !mounted) return;
+    _resetIdleTimer();
     if (_voiceMode == 'auto' && !_muted) {
       _startListening();
     } else {
@@ -669,6 +709,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   @override
   void dispose() {
     _closed = true;
+    _idleTimer?.cancel();
     try {
       _speech.stop();
       _stopBgVoiceService();
@@ -692,12 +733,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     final textColor = isDark ? Colors.white : KyroTokens.lightText;
     final muted = isDark ? KyroTokens.darkMuted : KyroTokens.lightMuted;
 
-    return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          child: Column(
+    final content = SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: Column(
             children: [
               // Top bar
               Row(
@@ -957,7 +996,56 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
             ],
           ),
         ),
-      ),
+      );
+
+    if (widget.overlayMode) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _hangupAndSummarize,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: Container(
+                  color: (isDark ? Colors.black : const Color(0xFF0F172A)).withOpacity(0.58),
+                ),
+              ),
+            ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 34),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(32),
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 420, maxHeight: 620),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF0D1117) : Colors.white).withOpacity(0.92),
+                      borderRadius: BorderRadius.circular(32),
+                      border: Border.all(color: primary.withOpacity(0.28), width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primary.withOpacity(0.22),
+                          blurRadius: 34,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: content,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: bg,
+      body: content,
     );
   }
 }
