@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'screens/activity_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/voice_call_screen.dart';
 import 'services/kyro_api.dart';
 import 'theme.dart';
 import 'widgets/losange_mascot.dart';
@@ -30,7 +32,10 @@ class KyroApp extends StatefulWidget {
 }
 
 class _KyroAppState extends State<KyroApp> {
+  static const _wakeChannel = MethodChannel('com.kyro.kyro_mobile/wake_word');
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _navKey = GlobalKey<NavigatorState>();
+  bool _voiceScreenOpen = false;
 
   _AppPage _page = _AppPage.chat;
   KyroConfig _config = const KyroConfig();
@@ -49,7 +54,55 @@ class _KyroAppState extends State<KyroApp> {
     super.initState();
     _activeSession = _makeNewSession();
     _sessions = [_activeSession];
+    _wakeChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onWakeWordDetected') {
+        _openVoiceCallFromWake();
+      }
+    });
     _boot();
+  }
+
+  Future<void> _syncWakeWordService(KyroConfig cfg) async {
+    try {
+      if (cfg.wakeWordEnabled) {
+        await _wakeChannel.invokeMethod('start', {'keyword': cfg.agentName});
+      } else {
+        await _wakeChannel.invokeMethod('stop');
+      }
+    } catch (_) {}
+  }
+
+  void _openVoiceCallFromWake() {
+    if (_voiceScreenOpen || !_api.isConfigured) return;
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+    _voiceScreenOpen = true;
+    nav
+        .push(MaterialPageRoute(
+          builder: (_) => VoiceCallScreen(
+            api: _api,
+            model: _config.model,
+            onTurnComplete: (userText, assistantText) {
+              final now = DateTime.now();
+              setState(() {
+                _activeSession.messages.add(ChatMessage(
+                  id: 'u_${now.microsecondsSinceEpoch}',
+                  text: userText,
+                  isUser: true,
+                  createdAt: now,
+                ));
+                _activeSession.messages.add(ChatMessage(
+                  id: 'a_${now.microsecondsSinceEpoch + 1}',
+                  text: assistantText,
+                  isUser: false,
+                  createdAt: now,
+                ));
+              });
+              _persistSessions();
+            },
+          ),
+        ))
+        .whenComplete(() => _voiceScreenOpen = false);
   }
 
   ChatSession _makeNewSession() => ChatSession(
@@ -69,7 +122,14 @@ class _KyroAppState extends State<KyroApp> {
         _activeSession = savedSessions.first;
       }
     });
+    await _syncWakeWordService(cfg);
     await _refresh();
+    try {
+      final pending = await _wakeChannel.invokeMethod<bool>('consumePendingWake');
+      if (pending == true && mounted) {
+        _openVoiceCallFromWake();
+      }
+    } catch (_) {}
   }
 
   Future<void> _refresh() async {
@@ -93,6 +153,7 @@ class _KyroAppState extends State<KyroApp> {
     await next.save();
     if (!mounted) return;
     setState(() => _config = next);
+    await _syncWakeWordService(next);
     await _refresh();
   }
 
@@ -172,6 +233,7 @@ class _KyroAppState extends State<KyroApp> {
       debugShowCheckedModeBanner: false,
       theme: KyroTokens.lightTheme(primary: primary),
       darkTheme: KyroTokens.darkTheme(primary: primary),
+      navigatorKey: _navKey,
       themeMode: _config.resolvedThemeMode,
       home: Builder(
         builder: (ctx) {

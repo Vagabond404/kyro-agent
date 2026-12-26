@@ -19,11 +19,13 @@ class VoiceCallForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            isCallActive = false
             releaseWakeLock()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        isCallActive = true
 
         val agentName = intent?.getStringExtra("agent_name")?.takeIf { it.isNotBlank() } ?: "Atlas"
         createChannel()
@@ -108,11 +110,14 @@ class VoiceCallForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        isCallActive = false
         releaseWakeLock()
         super.onDestroy()
     }
 
     companion object {
+        @Volatile
+        var isCallActive: Boolean = false
         const val CHANNEL_ID = "kyro_voice_call_channel"
         const val NOTIF_ID = 4713
         const val ACTION_START = "com.kyro.kyro_mobile.VOICE_START"

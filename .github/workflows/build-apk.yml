@@ -28,6 +28,18 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Download Sherpa-ONNX AAR & 5MB Int8 KWS Model
+        working-directory: kyro_flutter
+        run: |
+          mkdir -p android_libs android_kws
+          curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar" -o android_libs/sherpa-onnx.aar
+          curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2" -o /tmp/kws.tar.bz2
+          tar -xjf /tmp/kws.tar.bz2 -C /tmp
+          cp /tmp/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx android_kws/encoder.int8.onnx
+          cp /tmp/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx android_kws/decoder.int8.onnx
+          cp /tmp/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx android_kws/joiner.int8.onnx
+          cp /tmp/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/tokens.txt android_kws/tokens.txt
+
       - name: Generate Android project & build Release APK
         working-directory: kyro_flutter
         run: |
@@ -48,6 +60,8 @@ jobs:
                   t = re.sub(r"targetSdk\s*=?\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
                   t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
                   if name.endswith(".kts"):
+                      if 'sherpa-onnx.aar' not in t:
+                          t = t + '\ndependencies {\n    implementation(files("libs/sherpa-onnx.aar"))\n}\n'
                       # Clean abiFilters so no orphan lib/x86_64/libdartjni.so without libflutter.so
                       if "abiFilters" not in t:
                           t = t.replace(
@@ -136,6 +150,8 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.VIBRATE"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
               <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
               <queries>
@@ -162,6 +178,17 @@ jobs:
               android:name=".VoiceCallForegroundService"
               android:exported="false"
               android:foregroundServiceType="microphone|mediaPlayback" />
+          <service
+              android:name=".WakeWordForegroundService"
+              android:exported="false"
+              android:foregroundServiceType="microphone" />
+          <receiver
+              android:name=".WakeWordBootReceiver"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.intent.action.BOOT_COMPLETED" />
+              </intent-filter>
+          </receiver>
           <receiver
               android:name=".AtlasCompactWidgetProvider"
               android:label="Atlas Compact (2x2)"
@@ -214,8 +241,10 @@ jobs:
           rm -rf android/app/src/main/res/mipmap-*
           cp -r android_icons/res/* android/app/src/main/res/
           cp -r android_widgets/res/* android/app/src/main/res/
-          mkdir -p android/app/src/main/kotlin/com/kyro/kyro_mobile
+          mkdir -p android/app/src/main/kotlin/com/kyro/kyro_mobile android/app/libs android/app/src/main/assets/kws
           cp android_native/*.kt android/app/src/main/kotlin/com/kyro/kyro_mobile/
+          cp android_libs/sherpa-onnx.aar android/app/libs/sherpa-onnx.aar
+          cp android_kws/* android/app/src/main/assets/kws/
           flutter pub get
           flutter build apk --release --target-platform android-arm64,android-arm
           cp build/app/outputs/flutter-apk/app-release.apk ../KYRO_Android.apk

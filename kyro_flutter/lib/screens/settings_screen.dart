@@ -38,6 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _voiceId;
   late String _voiceRate;
   late String _voiceMode;
+  late bool _wakeWord;
   late bool _tts;
   late bool _forwardTg;
   late int _mascotColor;
@@ -57,6 +58,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _voiceId = widget.config.voiceId;
     _voiceRate = widget.config.voiceRate;
     _voiceMode = widget.config.voiceMode;
+    _wakeWord = widget.config.wakeWordEnabled;
     _tts = widget.config.ttsEnabled;
     _forwardTg = widget.config.forwardTelegram;
     _mascotColor = widget.config.mascotColorValue;
@@ -80,6 +82,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         voiceId: _voiceId,
         voiceRate: _voiceRate,
         voiceMode: _voiceMode,
+        wakeWordEnabled: _wakeWord,
         ttsEnabled: _tts,
         forwardTelegram: _forwardTg,
         mascotColorValue: _mascotColor,
@@ -165,11 +168,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
         TextField(
           controller: _nameCtrl,
           decoration: const InputDecoration(
-            labelText: 'Nom de l\'agent (ex: Atlas)',
+            labelText: 'Nom de l\'agent (aussi mot-clé vocal, ex: Atlas)',
             hintText: 'Atlas',
           ),
           onSubmitted: (_) => _save(),
           onEditingComplete: () => _save(),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: Border.all(color: divider),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: SwitchListTile(
+            title: Text('Écoute « ${_nameCtrl.text.trim().isEmpty ? 'Atlas' : _nameCtrl.text.trim()} » 24/7 (Sherpa-ONNX)', style: const TextStyle(fontSize: 14)),
+            subtitle: const Text('Hors-ligne · Dis son nom pour ouvrir l\'appel vocal', style: TextStyle(fontSize: 12)),
+            value: _wakeWord,
+            onChanged: (v) {
+              setState(() => _wakeWord = v);
+              _save();
+            },
+          ),
         ),
         const SizedBox(height: 12),
         SegmentedButton<String>(

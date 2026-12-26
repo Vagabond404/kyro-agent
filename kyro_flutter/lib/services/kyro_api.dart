@@ -135,6 +135,7 @@ class KyroConfig {
   final String voiceId;
   final String voiceRate; // e.g. "+10%"
   final String voiceMode; // "auto" | "ptt"
+  final bool wakeWordEnabled;
   final bool ttsEnabled;
   final bool forwardTelegram;
   final int mascotColorValue;
@@ -149,6 +150,7 @@ class KyroConfig {
     this.voiceId = 'fr-FR-RemyMultilingualNeural',
     this.voiceRate = '+10%',
     this.voiceMode = 'ptt',
+    this.wakeWordEnabled = false,
     this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
@@ -172,6 +174,7 @@ class KyroConfig {
     String? voiceId,
     String? voiceRate,
     String? voiceMode,
+    bool? wakeWordEnabled,
     bool? ttsEnabled,
     bool? forwardTelegram,
     int? mascotColorValue,
@@ -186,6 +189,7 @@ class KyroConfig {
         voiceId: voiceId ?? this.voiceId,
         voiceRate: voiceRate ?? this.voiceRate,
         voiceMode: voiceMode ?? this.voiceMode,
+        wakeWordEnabled: wakeWordEnabled ?? this.wakeWordEnabled,
         ttsEnabled: ttsEnabled ?? this.ttsEnabled,
         forwardTelegram: forwardTelegram ?? this.forwardTelegram,
         mascotColorValue: mascotColorValue ?? this.mascotColorValue,
@@ -204,6 +208,7 @@ class KyroConfig {
         voiceId: p.getString('kyro_voice_id') ?? 'fr-FR-RemyMultilingualNeural',
         voiceRate: p.getString('kyro_voice_rate') ?? '+10%',
         voiceMode: p.getString('kyro_voice_mode') ?? 'ptt',
+        wakeWordEnabled: p.getBool('kyro_wake_word') ?? false,
         ttsEnabled: p.getBool('kyro_tts') ?? false,
         forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
         mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
@@ -225,6 +230,7 @@ class KyroConfig {
       await p.setString('kyro_voice_id', voiceId);
       await p.setString('kyro_voice_rate', voiceRate);
       await p.setString('kyro_voice_mode', voiceMode);
+      await p.setBool('kyro_wake_word', wakeWordEnabled);
       await p.setBool('kyro_tts', ttsEnabled);
       await p.setBool('kyro_forward_tg', forwardTelegram);
       await p.setInt('kyro_mascot_color', mascotColorValue);
