@@ -133,10 +133,11 @@ class KyroConfig {
   final String language; // "fr_FR" | "en_US"
   final String voiceId;
   final String voiceRate; // e.g. "+10%"
+  final String voiceMode; // "auto" | "ptt"
   final bool ttsEnabled;
   final bool forwardTelegram;
   final int mascotColorValue;
-  final String themeMode; // "dark" | "light" | "system"
+  final String themeMode; // "light" | "dark" | "system"
 
   const KyroConfig({
     this.serverUrl = '',
@@ -145,16 +146,17 @@ class KyroConfig {
     this.language = 'fr_FR',
     this.voiceId = 'fr-FR-RemyMultilingualNeural',
     this.voiceRate = '+10%',
+    this.voiceMode = 'auto',
     this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
-    this.themeMode = 'dark',
+    this.themeMode = 'light',
   });
 
   ThemeMode get resolvedThemeMode => switch (themeMode) {
-        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
         'system' => ThemeMode.system,
-        _ => ThemeMode.dark,
+        _ => ThemeMode.light,
       };
 
   String get ttsLocale => language.replaceAll('_', '-');
@@ -166,6 +168,7 @@ class KyroConfig {
     String? language,
     String? voiceId,
     String? voiceRate,
+    String? voiceMode,
     bool? ttsEnabled,
     bool? forwardTelegram,
     int? mascotColorValue,
@@ -178,6 +181,7 @@ class KyroConfig {
         language: language ?? this.language,
         voiceId: voiceId ?? this.voiceId,
         voiceRate: voiceRate ?? this.voiceRate,
+        voiceMode: voiceMode ?? this.voiceMode,
         ttsEnabled: ttsEnabled ?? this.ttsEnabled,
         forwardTelegram: forwardTelegram ?? this.forwardTelegram,
         mascotColorValue: mascotColorValue ?? this.mascotColorValue,
@@ -194,10 +198,11 @@ class KyroConfig {
         language: p.getString('kyro_lang') ?? 'fr_FR',
         voiceId: p.getString('kyro_voice_id') ?? 'fr-FR-RemyMultilingualNeural',
         voiceRate: p.getString('kyro_voice_rate') ?? '+10%',
+        voiceMode: p.getString('kyro_voice_mode') ?? 'auto',
         ttsEnabled: p.getBool('kyro_tts') ?? false,
         forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
         mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
-        themeMode: p.getString('kyro_theme_mode') ?? 'dark',
+        themeMode: p.getString('kyro_theme_mode') ?? 'light',
       );
     } catch (_) {
       return const KyroConfig();
@@ -213,6 +218,7 @@ class KyroConfig {
       await p.setString('kyro_lang', language);
       await p.setString('kyro_voice_id', voiceId);
       await p.setString('kyro_voice_rate', voiceRate);
+      await p.setString('kyro_voice_mode', voiceMode);
       await p.setBool('kyro_tts', ttsEnabled);
       await p.setBool('kyro_forward_tg', forwardTelegram);
       await p.setInt('kyro_mascot_color', mascotColorValue);

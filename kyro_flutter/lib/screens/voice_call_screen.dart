@@ -31,6 +31,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   final _player = AudioPlayer();
   File? _tempAudio;
   late String _selectedVoice;
+  late String _voiceMode; // 'auto' | 'ptt'
+  bool _pttHolding = false;
   List<Map<String, String>> _voices = const [];
 
   MascotState _state = MascotState.idle;
@@ -48,9 +50,17 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   void initState() {
     super.initState();
     _selectedVoice = widget.api.config.voiceId;
+    _voiceMode = widget.api.config.voiceMode;
     _player.onPlayerComplete.listen((_) {
       if (!_closed && mounted && !_muted && _state == MascotState.speaking) {
-        _startListening();
+        if (_voiceMode == 'auto') {
+          _startListening();
+        } else {
+          setState(() {
+            _state = MascotState.idle;
+            _statusText = 'Maintiens appuyé pour parler';
+          });
+        }
       }
     });
     _boot();
@@ -88,21 +98,42 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         onStatus: (s) {
           if (_closed || !mounted) return;
           if ((s == 'done' || s == 'notListening') && _state == MascotState.listening) {
+            if (_voiceMode == 'ptt' && _pttHolding) return;
             if (_liveTranscript.trim().isNotEmpty) {
               _sendTurn(_liveTranscript.trim());
+            } else if (_voiceMode == 'auto' && !_muted && !_sending) {
+              Future.delayed(const Duration(milliseconds: 250), () {
+                if (!_closed && mounted && _voiceMode == 'auto' && !_muted && _state == MascotState.listening) {
+                  _startListening();
+                }
+              });
             } else {
               setState(() {
                 _state = MascotState.idle;
-                _statusText = 'Appuie sur le losange pour parler';
+                _statusText = _voiceMode == 'ptt'
+                    ? 'Maintiens appuyé pour parler'
+                    : 'Appuie sur le losange pour parler';
               });
             }
           }
         },
-        onError: (_) {
+        onError: (err) {
           if (_closed || !mounted) return;
+          final msg = err.errorMsg.toLowerCase();
+          final transient = msg.contains('no_match') || msg.contains('timeout') || msg.contains('busy');
+          if (transient && _voiceMode == 'auto' && !_muted && !_sending) {
+            Future.delayed(const Duration(milliseconds: 350), () {
+              if (!_closed && mounted && _voiceMode == 'auto' && !_muted && !_sending) {
+                _startListening();
+              }
+            });
+            return;
+          }
           setState(() {
             _state = MascotState.idle;
-            _statusText = 'Micro indisponible — appuie pour réessayer';
+            _statusText = _voiceMode == 'ptt'
+                ? 'Maintiens appuyé pour parler'
+                : 'Micro indisponible — appuie pour réessayer';
           });
         },
       );
@@ -112,7 +143,14 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
     if (!mounted || _closed) return;
     if (_speechReady && !_muted) {
-      await _startListening();
+      if (_voiceMode == 'auto') {
+        await _startListening();
+      } else {
+        setState(() {
+          _state = MascotState.idle;
+          _statusText = 'Maintiens appuyé pour parler';
+        });
+      }
     } else {
       setState(() {
         _state = MascotState.idle;
@@ -135,12 +173,14 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     try {
       await _speech.listen(
         localeId: widget.api.config.language,
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(milliseconds: 1200),
+        listenFor: Duration(seconds: _voiceMode == 'ptt' ? 60 : 35),
+        pauseFor: Duration(milliseconds: _voiceMode == 'ptt' ? 4000 : 1400),
+        partialResults: true,
+        cancelOnError: false,
         onResult: (res) {
           if (_closed || !mounted) return;
           setState(() => _liveTranscript = res.recognizedWords);
-          if (res.finalResult && res.recognizedWords.trim().isNotEmpty) {
+          if (_voiceMode == 'auto' && res.finalResult && res.recognizedWords.trim().isNotEmpty) {
             _sendTurn(res.recognizedWords.trim());
           }
         },
@@ -149,9 +189,51 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       if (mounted) {
         setState(() {
           _state = MascotState.idle;
-          _statusText = 'Appuie pour parler';
+          _statusText = _voiceMode == 'ptt' ? 'Maintiens appuyé pour parler' : 'Appuie pour parler';
         });
       }
+    }
+  }
+
+  Future<void> _onPttDown() async {
+    if (_closed || _sending || _muted || !_speechReady) return;
+    _pttHolding = true;
+    await _stopAllAudio();
+    await _startListening();
+  }
+
+  Future<void> _onPttUp() async {
+    if (!_pttHolding) return;
+    _pttHolding = false;
+    try {
+      await _speech.stop();
+    } catch (_) {}
+    final txt = _liveTranscript.trim();
+    if (txt.isNotEmpty) {
+      await _sendTurn(txt);
+    } else if (mounted) {
+      setState(() {
+        _state = MascotState.idle;
+        _statusText = 'Maintiens appuyé pour parler';
+      });
+    }
+  }
+
+  Future<void> _toggleVoiceMode() async {
+    final next = _voiceMode == 'auto' ? 'ptt' : 'auto';
+    setState(() => _voiceMode = next);
+    await widget.api.config.copyWith(voiceMode: next).save();
+    await _stopAllAudio();
+    try {
+      await _speech.stop();
+    } catch (_) {}
+    if (next == 'auto' && !_muted) {
+      await _startListening();
+    } else if (mounted) {
+      setState(() {
+        _state = MascotState.idle;
+        _statusText = 'Maintiens appuyé pour parler';
+      });
     }
   }
 
@@ -397,6 +479,18 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                     ),
                   ),
                   const Spacer(),
+                  ActionChip(
+                    label: Text(
+                      _voiceMode == 'ptt' ? 'PTT' : 'Auto',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textColor),
+                    ),
+                    avatar: Icon(
+                      _voiceMode == 'ptt' ? Icons.touch_app_rounded : Icons.hearing_rounded,
+                      size: 16,
+                      color: primary,
+                    ),
+                    onPressed: _toggleVoiceMode,
+                  ),
                   IconButton(
                     icon: Icon(Icons.record_voice_over_rounded, color: textColor),
                     tooltip: 'Choisir la voix',
@@ -468,13 +562,38 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                     fg: _muted ? KyroTokens.amber : textColor,
                     onTap: _toggleMute,
                   ),
-                  _CallBtn(
-                    icon: Icons.graphic_eq_rounded,
-                    label: 'Parler',
-                    bg: primary,
-                    fg: Colors.white,
-                    onTap: _interrupt,
-                    size: 68,
+                  GestureDetector(
+                    onTapDown: _voiceMode == 'ptt' ? (_) => _onPttDown() : null,
+                    onTapUp: _voiceMode == 'ptt' ? (_) => _onPttUp() : null,
+                    onTapCancel: _voiceMode == 'ptt' ? _onPttUp : null,
+                    onTap: _voiceMode == 'auto' ? _interrupt : null,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 120),
+                          width: _pttHolding ? 76 : 68,
+                          height: _pttHolding ? 76 : 68,
+                          decoration: BoxDecoration(
+                            color: _pttHolding ? KyroTokens.emerald : primary,
+                            shape: BoxShape.circle,
+                            boxShadow: _pttHolding
+                                ? [BoxShadow(color: KyroTokens.emerald.withOpacity(0.45), blurRadius: 18, spreadRadius: 2)]
+                                : null,
+                          ),
+                          child: Icon(
+                            _voiceMode == 'ptt' ? Icons.touch_app_rounded : Icons.graphic_eq_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _voiceMode == 'ptt' ? (_pttHolding ? 'Parle...' : 'Maintenir') : 'Parler',
+                          style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
                   ),
                   _CallBtn(
                     icon: Icons.call_end_rounded,

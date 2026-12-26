@@ -36,6 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _lang;
   late String _voiceId;
   late String _voiceRate;
+  late String _voiceMode;
   late bool _tts;
   late bool _forwardTg;
   late int _mascotColor;
@@ -53,6 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _lang = widget.config.language;
     _voiceId = widget.config.voiceId;
     _voiceRate = widget.config.voiceRate;
+    _voiceMode = widget.config.voiceMode;
     _tts = widget.config.ttsEnabled;
     _forwardTg = widget.config.forwardTelegram;
     _mascotColor = widget.config.mascotColorValue;
@@ -73,6 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         language: _lang,
         voiceId: _voiceId,
         voiceRate: _voiceRate,
+        voiceMode: _voiceMode,
         ttsEnabled: _tts,
         forwardTelegram: _forwardTg,
         mascotColorValue: _mascotColor,
@@ -260,6 +263,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const Divider(height: 1),
               ListTile(
+                title: const Text('Mode micro (Live)', style: TextStyle(fontSize: 14)),
+                subtitle: Text(_voiceMode == 'ptt' ? 'Maintenir appuyé pour parler' : 'Détection vocale auto', style: const TextStyle(fontSize: 12)),
+                trailing: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('Auto')),
+                    ButtonSegment(value: 'ptt', label: Text('PTT')),
+                  ],
+                  selected: {_voiceMode},
+                  onSelectionChanged: (sel) {
+                    setState(() => _voiceMode = sel.first);
+                    _save();
+                  },
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
                 title: Text('Vitesse vocale (${_voiceRate})', style: const TextStyle(fontSize: 14)),
                 subtitle: Slider(
                   min: -15,
@@ -281,6 +300,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() => _tts = v);
                   _save();
                 },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('Mode micro (Live)', style: TextStyle(fontSize: 14)),
+                subtitle: Text(_voiceMode == 'ptt' ? 'Maintenir appuyé pour parler' : 'Détection vocale auto', style: const TextStyle(fontSize: 12)),
+                trailing: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('Auto')),
+                    ButtonSegment(value: 'ptt', label: Text('PTT')),
+                  ],
+                  selected: {_voiceMode},
+                  onSelectionChanged: (sel) {
+                    setState(() => _voiceMode = sel.first);
+                    _save();
+                  },
+                ),
               ),
               const Divider(height: 1),
               ListTile(
