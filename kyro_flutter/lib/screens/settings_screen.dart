@@ -34,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _tokCtrl;
   late String _model;
   late String _lang;
+  late String _voiceId;
   late bool _tts;
   late bool _forwardTg;
   late int _mascotColor;
@@ -49,6 +50,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _tokCtrl = TextEditingController(text: widget.config.token);
     _model = widget.config.model;
     _lang = widget.config.language;
+    _voiceId = widget.config.voiceId;
     _tts = widget.config.ttsEnabled;
     _forwardTg = widget.config.forwardTelegram;
     _mascotColor = widget.config.mascotColorValue;
@@ -67,6 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         token: _tokCtrl.text.trim(),
         model: _model,
         language: _lang,
+        voiceId: _voiceId,
         ttsEnabled: _tts,
         forwardTelegram: _forwardTg,
         mascotColorValue: _mascotColor,
@@ -224,6 +227,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onChanged: (v) {
                     if (v != null) {
                       setState(() => _lang = v);
+                      _save();
+                    }
+                  },
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('Voix serveur (Live & PC)', style: TextStyle(fontSize: 14)),
+                trailing: DropdownButton<String>(
+                  value: _voiceId,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 'fr-FR-RemyMultilingualNeural', child: Text('Rémy (FR/EN)')),
+                    DropdownMenuItem(value: 'fr-FR-HenriNeural', child: Text('Henri (FR)')),
+                    DropdownMenuItem(value: 'fr-FR-DeniseNeural', child: Text('Denise (FR)')),
+                    DropdownMenuItem(value: 'fr-FR-VivienneMultilingualNeural', child: Text('Vivienne (FR/EN)')),
+                    DropdownMenuItem(value: 'fr-FR-EloiseNeural', child: Text('Éloïse (FR)')),
+                    DropdownMenuItem(value: 'en-US-AndrewMultilingualNeural', child: Text('Andrew (EN/FR)')),
+                    DropdownMenuItem(value: 'en-US-AvaMultilingualNeural', child: Text('Ava (EN/FR)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _voiceId = v);
                       _save();
                     }
                   },

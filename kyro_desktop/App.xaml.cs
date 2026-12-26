@@ -2,85 +2,70 @@ using System.Windows;
 
 namespace KyroDesktop;
 
-public partial class App : Application
+public partial class App : System.Windows.Application
 {
     private KyroConfig _config = null!;
     private MascotWindow _mascot = null!;
-    private CommandWindow _command = null!;
+    private MainWindow _main = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         _config = KyroConfig.Load();
-        _command = new CommandWindow(_config);
         _mascot = new MascotWindow(_config);
+        _main = new MainWindow(_config, _mascot);
 
-        _mascot.ToggleCommandRequested += ToggleCommandWindow;
-        _mascot.VoiceRequested += () =>
+        _mascot.OpenStudioRequested += () =>
         {
-            if (!_command.IsVisible) ShowCommandAnchored();
-            _ = _command.StartVoiceAsync();
+            _main.Show();
+            _main.Activate();
         };
-        _mascot.SettingsRequested += OpenSettingsDialog;
-        _mascot.QuitRequested += () => Shutdown();
-
-        _command.StateChanged += st => _mascot.SetState(st);
-        _command.SettingsRequested += OpenSettingsDialog;
-        _command.SizeChanged += (_, _) =>
+        _mascot.VoiceRequested += () => _main.OpenVoicePage(autoStart: true);
+        _mascot.HideRequested += () =>
         {
-            if (_command.IsVisible) AnchorCommandWindow();
+            _config.ShowMascot = false;
+            _config.Save();
+            _mascot.Hide();
+            _main.RefreshBranding();
+        };
+        _mascot.SettingsRequested += () =>
+        {
+            _main.Show();
+            _main.Activate();
+        };
+        _mascot.QuitRequested += ShutdownAll;
+
+        _main.ConfigChanged += () =>
+        {
+            VoiceService.ConfigureWakeWord(_config.WakeWordEnabled, _config.AgentName);
         };
 
-        _mascot.Show();
-    }
-
-    private void ToggleCommandWindow()
-    {
-        if (_command.IsVisible)
+        VoiceService.WakeWordDetected += () =>
         {
-            _command.Hide();
-            return;
-        }
-        ShowCommandAnchored();
+            Dispatcher.Invoke(() => _main.OpenVoicePage(autoStart: true));
+        };
+        VoiceService.ConfigureWakeWord(_config.WakeWordEnabled, _config.AgentName);
+        if (_config.WindowsMcpEnabled)
+            WindowsMcpBridge.Start(_config);
+
+        if (_config.ShowMascot)
+            _mascot.Show();
+        _main.Show();
     }
 
-    private void ShowCommandAnchored()
+    private void ShutdownAll()
     {
-        _command.UpdateLayout();
-        AnchorCommandWindow();
-        _command.Show();
-        _command.Activate();
-        _command.FocusInput();
+        VoiceService.StopWakeWord();
+        VoiceService.StopSpeaking();
+        WindowsMcpBridge.Stop();
+        _main.ForceClose();
+        Shutdown();
     }
 
-    private void AnchorCommandWindow()
+    protected override void OnExit(ExitEventArgs e)
     {
-        var area = SystemParameters.WorkArea;
-        double mx = _mascot.Left;
-        double my = _mascot.Top;
-        double cw = _command.ActualWidth > 0 ? _command.ActualWidth : _command.Width;
-        double ch = _command.ActualHeight > 0 ? _command.ActualHeight : 140;
-
-        double left = mx + _mascot.Width - cw;
-        if (left < area.Left + 8) left = area.Left + 8;
-        if (left + cw > area.Right - 8) left = area.Right - cw - 8;
-
-        // Always keep bottom edge above mascot so chat grows UPWARD and never overlaps mascot
-        double top = my - ch - 2;
-        if (top < area.Top + 8)
-            top = my + _mascot.Height + 2;
-
-        _command.Left = left;
-        _command.Top = top;
-    }
-
-    private void OpenSettingsDialog()
-    {
-        var dlg = new SettingsWindow(_config) { Owner = _mascot };
-        if (dlg.ShowDialog() == true)
-        {
-            _mascot.ApplyAppearance();
-            _command.RefreshBranding();
-        }
+        VoiceService.StopWakeWord();
+        WindowsMcpBridge.Stop();
+        base.OnExit(e);
     }
 }

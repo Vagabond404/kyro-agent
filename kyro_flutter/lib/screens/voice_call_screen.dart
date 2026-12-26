@@ -30,6 +30,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   bool _muted = false;
   bool _closed = false;
   bool _speechReady = false;
+  bool _ending = false;
+  String? _callId;
   String _statusText = 'Initialisation...';
   String _liveTranscript = '';
   String _lastReply = '';
@@ -41,6 +43,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   Future<void> _boot() async {
+    _callId = await widget.api.startVoiceCall(model: widget.model);
     try {
       await _tts.setLanguage(widget.api.config.ttsLocale);
       await _tts.setSpeechRate(0.5);
@@ -148,8 +151,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       _liveTranscript = text;
     });
 
-    final res = await widget.api.sendMessage(text, model: widget.model);
+    final res = await widget.api.sendVoiceTurn(
+      callId: _callId,
+      text: text,
+      model: widget.model,
+    );
     if (_closed || !mounted) return;
+    if (res['call_id'] != null) {
+      _callId = res['call_id'].toString();
+    }
 
     final reply = res['ok'] == true
         ? ((res['reply'] ?? '').toString().trim().isEmpty ? 'C\'est fait.' : (res['reply'] ?? '').toString().trim())
@@ -196,6 +206,31 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     }
   }
 
+  Future<void> _hangupAndSummarize() async {
+    if (_ending) return;
+    _ending = true;
+    try {
+      await _speech.stop();
+      await _tts.stop();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _state = MascotState.thinking;
+        _statusText = 'Bilan & transcription en cours...';
+      });
+    }
+    final cid = _callId;
+    _callId = null;
+    if (cid != null && cid.isNotEmpty) {
+      final rep = await widget.api.endVoiceCall(cid, sendTelegram: true);
+      final bilan = (rep['bilan_text'] ?? '').toString().trim();
+      if (bilan.isNotEmpty) {
+        widget.onTurnComplete?.call('Fin d\'appel', '📋 Bilan envoyé sur Telegram :\n\n$bilan');
+      }
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
   @override
   void dispose() {
     _closed = true;
@@ -203,6 +238,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       _speech.stop();
       _tts.stop();
     } catch (_) {}
+    if (_callId != null && _callId!.isNotEmpty) {
+      widget.api.endVoiceCall(_callId, sendTelegram: true);
+      _callId = null;
+    }
     super.dispose();
   }
 
@@ -333,7 +372,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                     label: 'Raccrocher',
                     bg: KyroTokens.red,
                     fg: Colors.white,
-                    onTap: () => Navigator.pop(context),
+                    onTap: _hangupAndSummarize,
                   ),
                 ],
               ),

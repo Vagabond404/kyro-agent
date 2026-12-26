@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 import psutil
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -28,6 +28,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import google_pool
+import kyro_voice_engine
 from pc_manager.system_ops import (
     check_agent_updates,
     fs_explorer_delete,
@@ -515,6 +516,280 @@ def server_pair_pc(payload: PairPcPayload):
     peers[payload.alias] = {"url": payload.url.rstrip("/"), "token": payload.token}
     peers_file.write_text(json.dumps(peers, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"ok": True, "paired": payload.alias}
+
+
+# --- Low-Latency Voice Call, Voice Selection & Call Report API ---
+class VoicePreviewPayload(BaseModel):
+    voice: str = kyro_voice_engine.DEFAULT_VOICE
+    text: str = "Salut ! Je suis prêt, tu peux me parler quand tu veux."
+    rate: str = "+6%"
+
+
+class VoiceTranscribePayload(BaseModel):
+    audio_b64: str
+    ext: str = ".ogg"
+    language: Optional[str] = "fr"
+
+
+class VoiceCallStartPayload(BaseModel):
+    agent_name: str = "KYRO"
+    model: str = "gemini-helium-high"
+    voice: Optional[str] = None
+    rate: str = "+6%"
+    source: str = "mobile"
+
+
+class VoiceTurnPayload(BaseModel):
+    call_id: Optional[str] = None
+    text: Optional[str] = None
+    audio_b64: Optional[str] = None
+    audio_ext: str = ".wav"
+    language: str = "fr"
+    model: Optional[str] = None
+    voice: Optional[str] = None
+    rate: str = "+6%"
+    return_audio: bool = True
+    agent_name: str = "KYRO"
+    source: str = "mobile"
+
+
+class VoiceCallEndPayload(BaseModel):
+    call_id: str
+    send_telegram: bool = True
+
+
+@app.get("/api/voice/voices", dependencies=[Depends(_verify_token)])
+def voice_list_voices():
+    return {
+        "ok": True,
+        "default_voice": kyro_voice_engine.DEFAULT_VOICE,
+        "voices": kyro_voice_engine.VOICE_CATALOG,
+    }
+
+
+@app.post("/api/voice/preview", dependencies=[Depends(_verify_token)])
+async def voice_preview(body: VoicePreviewPayload):
+    import base64
+    mp3 = await kyro_voice_engine.synthesize_mp3_bytes(body.text, voice=body.voice, rate=body.rate)
+    return {
+        "ok": bool(mp3),
+        "voice": kyro_voice_engine.resolve_voice(body.voice),
+        "audio_mime": "audio/mpeg",
+        "audio_b64": base64.b64encode(mp3).decode("ascii") if mp3 else "",
+    }
+
+
+@app.post("/api/voice/transcribe", dependencies=[Depends(_verify_token)])
+async def voice_transcribe(body: VoiceTranscribePayload):
+    import asyncio
+    import base64
+    raw = body.audio_b64 or ""
+    if "," in raw and raw.strip().startswith("data:"):
+        raw = raw.split(",", 1)[1]
+    data = base64.b64decode(raw)
+    ext = body.ext if (body.ext or "").startswith(".") else f".{body.ext or 'ogg'}"
+    text = await asyncio.to_thread(kyro_voice_engine.transcribe_audio_bytes, data, ext, body.language)
+    return {"ok": True, "text": text}
+
+
+@app.post("/api/voice/call/start", dependencies=[Depends(_verify_token)])
+def voice_call_start(body: VoiceCallStartPayload):
+    sess = kyro_voice_engine.start_call(
+        agent_name=body.agent_name,
+        model=body.model,
+        voice=body.voice,
+        rate=body.rate,
+        source=body.source,
+    )
+    return {
+        "ok": True,
+        "call_id": sess.call_id,
+        "agent_name": sess.agent_name,
+        "model": sess.model,
+        "voice": sess.voice,
+        "rate": sess.rate,
+    }
+
+
+@app.post("/api/voice/turn", dependencies=[Depends(_verify_token)])
+async def voice_call_turn(body: VoiceTurnPayload):
+    import asyncio
+    import base64
+    t0 = _time.time()
+
+    sess = kyro_voice_engine.get_call(body.call_id)
+    if sess is None:
+        sess = kyro_voice_engine.start_call(
+            agent_name=body.agent_name,
+            model=body.model or "gemini-helium-high",
+            voice=body.voice,
+            rate=body.rate,
+            source=body.source,
+        )
+    if body.model:
+        sess.model = body.model
+    if body.voice:
+        sess.voice = kyro_voice_engine.resolve_voice(body.voice)
+    if body.rate:
+        sess.rate = body.rate
+
+    user_text = (body.text or "").strip()
+    if not user_text and body.audio_b64:
+        raw = body.audio_b64
+        if "," in raw and raw.strip().startswith("data:"):
+            raw = raw.split(",", 1)[1]
+        audio_bytes = base64.b64decode(raw)
+        ext = body.audio_ext if body.audio_ext.startswith(".") else f".{body.audio_ext}"
+        user_text = await asyncio.to_thread(
+            kyro_voice_engine.transcribe_audio_bytes, audio_bytes, ext, body.language
+        )
+
+    if not user_text:
+        return {"ok": False, "error": "Aucun audio ou texte détecté.", "call_id": sess.call_id}
+
+    sess.add_turn("user", user_text)
+    prompt = kyro_voice_engine.build_voice_prompt(user_text, sess)
+    ok, reply = await asyncio.to_thread(kyro_voice_engine.run_agy_turn, prompt, sess.model, 120)
+    sess.add_turn("assistant", reply)
+
+    spoken = kyro_voice_engine.clean_text_for_speech(reply, max_chars=900)
+    audio_b64 = ""
+    if body.return_audio and spoken:
+        mp3 = await kyro_voice_engine.synthesize_mp3_bytes(spoken, voice=sess.voice, rate=sess.rate)
+        if mp3:
+            audio_b64 = base64.b64encode(mp3).decode("ascii")
+
+    latency_ms = int((_time.time() - t0) * 1000)
+    return {
+        "ok": ok,
+        "call_id": sess.call_id,
+        "user_text": user_text,
+        "reply": reply,
+        "spoken_text": spoken,
+        "audio_mime": "audio/mpeg",
+        "audio_b64": audio_b64,
+        "voice": sess.voice,
+        "latency_ms": latency_ms,
+        "turns_count": len(sess.turns),
+    }
+
+
+@app.post("/api/voice/call/end", dependencies=[Depends(_verify_token)])
+async def voice_call_end(body: VoiceCallEndPayload):
+    import asyncio
+    sess = kyro_voice_engine.get_call(body.call_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Call session not found.")
+    return await asyncio.to_thread(kyro_voice_engine.finalize_call, sess, body.send_telegram)
+
+
+@app.websocket("/ws/voice")
+async def ws_voice_stream(ws: WebSocket):
+    """Low-latency streaming voice WebSocket (sentence-by-sentence MP3 streaming)."""
+    import asyncio
+    import base64
+
+    conf = _load_server_conf()
+    expected = conf.get("token", "")
+    token = (ws.query_params.get("token") or "").strip()
+    if not token:
+        auth = ws.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    if not expected or not token or not secrets.compare_digest(token, expected):
+        await ws.close(code=1008)
+        return
+
+    await ws.accept()
+    sess = None
+    try:
+        while True:
+            raw = await ws.receive_text()
+            msg = json.loads(raw)
+            mtype = (msg.get("type") or "").lower()
+
+            if mtype == "start":
+                sess = kyro_voice_engine.start_call(
+                    agent_name=str(msg.get("agent_name") or "KYRO"),
+                    model=str(msg.get("model") or "gemini-helium-high"),
+                    voice=msg.get("voice"),
+                    rate=str(msg.get("rate") or "+6%"),
+                    source=str(msg.get("source") or "ws"),
+                )
+                await ws.send_json({
+                    "type": "started",
+                    "call_id": sess.call_id,
+                    "voice": sess.voice,
+                    "model": sess.model,
+                })
+
+            elif mtype == "turn":
+                if sess is None:
+                    sess = kyro_voice_engine.start_call(
+                        agent_name=str(msg.get("agent_name") or "KYRO"),
+                        model=str(msg.get("model") or "gemini-helium-high"),
+                        voice=msg.get("voice"),
+                        rate=str(msg.get("rate") or "+6%"),
+                        source=str(msg.get("source") or "ws"),
+                    )
+                if msg.get("voice"):
+                    sess.voice = kyro_voice_engine.resolve_voice(msg.get("voice"))
+                if msg.get("model"):
+                    sess.model = str(msg.get("model"))
+
+                user_text = str(msg.get("text") or "").strip()
+                if not user_text and msg.get("audio_b64"):
+                    await ws.send_json({"type": "status", "state": "transcribing"})
+                    ab = base64.b64decode(msg["audio_b64"])
+                    ext = str(msg.get("audio_ext") or ".wav")
+                    user_text = await asyncio.to_thread(
+                        kyro_voice_engine.transcribe_audio_bytes, ab, ext, msg.get("language") or "fr"
+                    )
+                if not user_text:
+                    await ws.send_json({"type": "error", "error": "Empty voice turn."})
+                    continue
+
+                await ws.send_json({"type": "user_transcript", "text": user_text})
+                await ws.send_json({"type": "status", "state": "thinking"})
+                sess.add_turn("user", user_text)
+                prompt = kyro_voice_engine.build_voice_prompt(user_text, sess)
+                ok, reply = await asyncio.to_thread(kyro_voice_engine.run_agy_turn, prompt, sess.model, 120)
+                sess.add_turn("assistant", reply)
+
+                await ws.send_json({"type": "reply", "ok": ok, "text": reply, "call_id": sess.call_id})
+                sentences = kyro_voice_engine.split_into_sentences(reply)
+                await ws.send_json({"type": "status", "state": "speaking", "chunks": len(sentences)})
+                for idx, sent in enumerate(sentences):
+                    mp3 = await kyro_voice_engine.synthesize_mp3_bytes(sent, voice=sess.voice, rate=sess.rate)
+                    if mp3:
+                        await ws.send_json({
+                            "type": "audio_chunk",
+                            "index": idx,
+                            "total": len(sentences),
+                            "text": sent,
+                            "audio_mime": "audio/mpeg",
+                            "data_b64": base64.b64encode(mp3).decode("ascii"),
+                        })
+                await ws.send_json({"type": "turn_done", "call_id": sess.call_id})
+
+            elif mtype == "end":
+                if sess is not None:
+                    await ws.send_json({"type": "status", "state": "summarizing"})
+                    report = await asyncio.to_thread(
+                        kyro_voice_engine.finalize_call, sess, bool(msg.get("send_telegram", True))
+                    )
+                    await ws.send_json({"type": "call_report", **report})
+                    sess = None
+                else:
+                    await ws.send_json({"type": "call_report", "ok": True, "turns_count": 0})
+    except WebSocketDisconnect:
+        if sess is not None and not sess.ended and sess.turns:
+            try:
+                await asyncio.to_thread(kyro_voice_engine.finalize_call, sess, True)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def main():

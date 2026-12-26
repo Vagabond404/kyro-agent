@@ -131,6 +131,7 @@ class KyroConfig {
   final String token;
   final String model;
   final String language; // "fr_FR" | "en_US"
+  final String voiceId;
   final bool ttsEnabled;
   final bool forwardTelegram;
   final int mascotColorValue;
@@ -141,6 +142,7 @@ class KyroConfig {
     this.token = '',
     this.model = 'gemini-helium-high',
     this.language = 'fr_FR',
+    this.voiceId = 'fr-FR-RemyMultilingualNeural',
     this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
@@ -160,6 +162,7 @@ class KyroConfig {
     String? token,
     String? model,
     String? language,
+    String? voiceId,
     bool? ttsEnabled,
     bool? forwardTelegram,
     int? mascotColorValue,
@@ -170,6 +173,7 @@ class KyroConfig {
         token: token ?? this.token,
         model: model ?? this.model,
         language: language ?? this.language,
+        voiceId: voiceId ?? this.voiceId,
         ttsEnabled: ttsEnabled ?? this.ttsEnabled,
         forwardTelegram: forwardTelegram ?? this.forwardTelegram,
         mascotColorValue: mascotColorValue ?? this.mascotColorValue,
@@ -184,6 +188,7 @@ class KyroConfig {
         token: p.getString('kyro_server_token') ?? '',
         model: p.getString('kyro_model') ?? 'gemini-helium-high',
         language: p.getString('kyro_lang') ?? 'fr_FR',
+        voiceId: p.getString('kyro_voice_id') ?? 'fr-FR-RemyMultilingualNeural',
         ttsEnabled: p.getBool('kyro_tts') ?? false,
         forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
         mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
@@ -201,6 +206,7 @@ class KyroConfig {
       await p.setString('kyro_server_token', token.trim());
       await p.setString('kyro_model', model);
       await p.setString('kyro_lang', language);
+      await p.setString('kyro_voice_id', voiceId);
       await p.setBool('kyro_tts', ttsEnabled);
       await p.setBool('kyro_forward_tg', forwardTelegram);
       await p.setInt('kyro_mascot_color', mascotColorValue);
@@ -404,6 +410,75 @@ class KyroApi {
       return res.statusCode == 200;
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<String?> startVoiceCall({required String model}) async {
+    try {
+      final res = await http
+          .post(
+            _uri('/api/voice/call/start'),
+            headers: _headers,
+            body: jsonEncode({
+              'agent_name': 'KYRO',
+              'model': model,
+              'voice': config.voiceId,
+              'source': 'android_mobile',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      final data = _decode(res);
+      return data['ok'] == true ? data['call_id']?.toString() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> sendVoiceTurn({
+    required String? callId,
+    required String text,
+    required String model,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            _uri('/api/voice/turn'),
+            headers: _headers,
+            body: jsonEncode({
+              'call_id': callId,
+              'text': text,
+              'model': model,
+              'voice': config.voiceId,
+              'language': config.language,
+              'return_audio': false,
+              'source': 'android_mobile',
+            }),
+          )
+          .timeout(const Duration(seconds: 120));
+      return _decode(res);
+    } catch (e) {
+      return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> endVoiceCall(String? callId, {bool sendTelegram = true}) async {
+    if (callId == null || callId.isEmpty) {
+      return {'ok': true, 'turns_count': 0};
+    }
+    try {
+      final res = await http
+          .post(
+            _uri('/api/voice/call/end'),
+            headers: _headers,
+            body: jsonEncode({
+              'call_id': callId,
+              'send_telegram': sendTelegram,
+            }),
+          )
+          .timeout(const Duration(seconds: 75));
+      return _decode(res);
+    } catch (e) {
+      return {'ok': false, 'error': e.toString()};
     }
   }
 

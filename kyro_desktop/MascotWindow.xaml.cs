@@ -11,12 +11,13 @@ public partial class MascotWindow : Window
     private readonly KyroConfig _conf;
     private bool _dragging;
     private bool _pressed;
-    private Point _pressScreen;
-    private Point _winOrigin;
+    private System.Windows.Point _pressScreen;
+    private System.Windows.Point _winOrigin;
     private string _state = "idle";
 
-    public event Action? ToggleCommandRequested;
+    public event Action? OpenStudioRequested;
     public event Action? VoiceRequested;
+    public event Action? HideRequested;
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
 
@@ -38,26 +39,26 @@ public partial class MascotWindow : Window
         }
         else
         {
-            Left = area.Right - Width - 24;
-            Top = area.Bottom - Height - 24;
+            Left = area.Right - Width - 22;
+            Top = area.Bottom - Height - 20;
         }
     }
 
     public void ApplyAppearance()
     {
+        NameText.Text = string.IsNullOrWhiteSpace(_conf.AgentName) ? "KYRO" : _conf.AgentName.Trim();
         SetState(_state);
     }
 
-    private Color ParsePrimary()
+    private System.Windows.Media.Color ParsePrimary()
     {
         try
         {
-            var c = (Color)ColorConverter.ConvertFromString(_conf.MascotColor ?? "#2563EB");
-            return c;
+            return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(_conf.MascotColor ?? "#2563EB");
         }
         catch
         {
-            return Color.FromRgb(37, 99, 235);
+            return System.Windows.Media.Color.FromRgb(37, 99, 235);
         }
     }
 
@@ -77,38 +78,41 @@ public partial class MascotWindow : Window
         _state = state;
         Dispatcher.Invoke(() =>
         {
-            Color col = state switch
+            var col = state switch
             {
-                "listening" => Color.FromRgb(56, 189, 248),
-                "thinking" => Color.FromRgb(56, 189, 248),
-                "error" => Color.FromRgb(245, 158, 11),
+                "listening" => System.Windows.Media.Color.FromRgb(56, 189, 248),
+                "thinking" => System.Windows.Media.Color.FromRgb(56, 189, 248),
+                "speaking" => System.Windows.Media.Color.FromRgb(16, 185, 129),
+                "error" => System.Windows.Media.Color.FromRgb(245, 158, 11),
                 _ => ParsePrimary(),
             };
 
             LosangeShape.Background = new SolidColorBrush(col);
-            GlowCenter.Color = Color.FromArgb(state == "idle" ? (byte)115 : (byte)175, col.R, col.G, col.B);
+            GlowCenter.Color = System.Windows.Media.Color.FromArgb(state == "idle" ? (byte)115 : (byte)190, col.R, col.G, col.B);
 
-            if (state == "listening" || state == "thinking")
-                StartPulseAnimation(TimeSpan.FromSeconds(0.6), 0.45, 0.95);
+            if (state == "listening" || state == "speaking")
+                StartPulseAnimation(TimeSpan.FromSeconds(0.45), 0.5, 1.0);
+            else if (state == "thinking")
+                StartPulseAnimation(TimeSpan.FromSeconds(0.7), 0.4, 0.9);
             else if (state == "error")
-                StartPulseAnimation(TimeSpan.FromSeconds(1.4), 0.4, 0.8);
+                StartPulseAnimation(TimeSpan.FromSeconds(1.2), 0.35, 0.85);
             else
-                StartPulseAnimation(TimeSpan.FromSeconds(2.4), 0.3, 0.65);
+                StartPulseAnimation(TimeSpan.FromSeconds(2.5), 0.28, 0.62);
         });
     }
 
-    private Point GetScreenPoint(MouseEventArgs e) => PointToScreen(e.GetPosition(this));
+    private System.Windows.Point GetScreenPoint(System.Windows.Input.MouseEventArgs e) => PointToScreen(e.GetPosition(this));
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
         _pressed = true;
         _dragging = false;
         _pressScreen = GetScreenPoint(e);
-        _winOrigin = new Point(Left, Top);
+        _winOrigin = new System.Windows.Point(Left, Top);
         CaptureMouse();
     }
 
-    private void OnMouseMove(object sender, MouseEventArgs e)
+    private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (!_pressed) return;
         var curr = GetScreenPoint(e);
@@ -139,23 +143,26 @@ public partial class MascotWindow : Window
         }
         else
         {
-            ToggleCommandRequested?.Invoke();
+            OpenStudioRequested?.Invoke();
         }
         _dragging = false;
     }
 
-    private void OnMouseEnter(object sender, MouseEventArgs e)
+    private void OnMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        MascotBody.RenderTransform = new ScaleTransform(1.06, 1.06);
+        MascotBody.RenderTransform = new ScaleTransform(1.07, 1.07);
+        NamePill.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(160)));
     }
 
-    private void OnMouseLeave(object sender, MouseEventArgs e)
+    private void OnMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
         MascotBody.RenderTransform = Transform.Identity;
+        NamePill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220)));
     }
 
-    private void OnMenuOpen(object sender, RoutedEventArgs e) => ToggleCommandRequested?.Invoke();
+    private void OnMenuOpen(object sender, RoutedEventArgs e) => OpenStudioRequested?.Invoke();
     private void OnMenuVoice(object sender, RoutedEventArgs e) => VoiceRequested?.Invoke();
+    private void OnMenuHide(object sender, RoutedEventArgs e) => HideRequested?.Invoke();
     private void OnMenuSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
     private void OnMenuQuit(object sender, RoutedEventArgs e) => QuitRequested?.Invoke();
 }
