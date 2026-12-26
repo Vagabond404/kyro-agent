@@ -67,6 +67,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   String _lastReply = '';
   String _latencyBadge = '';
   String _actionBadge = '';
+  String _activityLabel = '';
+  int _thinkElapsedSec = 0;
+  Timer? _thinkTimer;
   Offset? _pttOrigin;
   Timer? _idleTimer;
 
@@ -80,7 +83,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _voiceMode = widget.api.config.voiceMode;
     _startBgVoiceService();
     _configureBgAudio();
-    if (widget.overlayMode) {
+    if (widget.overlayMode && widget.api.config.wakeChimeEnabled) {
       unawaited(_playChime());
     }
     _player.onPlayerComplete.listen((_) {
@@ -99,8 +102,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   void _resetIdleTimer() {
     _idleTimer?.cancel();
-    if (!widget.overlayMode) return;
-    _idleTimer = Timer(const Duration(seconds: 20), () {
+    final sec = widget.api.config.overlayAutoCloseSec;
+    if (!widget.overlayMode || sec <= 0) return;
+    _idleTimer = Timer(Duration(seconds: sec), () {
       if (_closed || !mounted) return;
       if (_state == MascotState.thinking || _state == MascotState.speaking || _pttHolding || _pttLocked || _sending) {
         _resetIdleTimer();
@@ -108,6 +112,34 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       }
       _hangupAndSummarize();
     });
+  }
+
+  void _startThinkTicker(String initialLabel) {
+    _thinkTimer?.cancel();
+    _thinkElapsedSec = 0;
+    _activityLabel = initialLabel;
+    _thinkTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_closed || !mounted || _state != MascotState.thinking) {
+        _thinkTimer?.cancel();
+        return;
+      }
+      setState(() {
+        _thinkElapsedSec++;
+        if (_thinkElapsedSec >= 35) {
+          _activityLabel = 'Finalisation...';
+        } else if (_thinkElapsedSec >= 15) {
+          _activityLabel = 'Exécution en cours...';
+        } else if (_thinkElapsedSec >= 5) {
+          _activityLabel = 'Recherche & outils...';
+        }
+      });
+    });
+  }
+
+  void _stopThinkTicker() {
+    _thinkTimer?.cancel();
+    _thinkElapsedSec = 0;
+    _activityLabel = '';
   }
 
   Future<void> _startBgVoiceService() async {
@@ -125,7 +157,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   Future<void> _configureBgAudio() async {
     try {
       await _voiceSvcChannel.invokeMethod('setSpeakerLoud');
-      await _player.setVolume(1.0);
+      await _player.setVolume(widget.api.config.speakerVolume.clamp(0.4, 1.0));
       await _player.setAudioContext(AudioContext(
         android: const AudioContextAndroid(
           isSpeakerphoneOn: true,
@@ -173,6 +205,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       final type = (msg['type'] ?? '').toString();
       if (type == 'started') {
         _callId = msg['call_id']?.toString() ?? _callId;
+      } else if (type == 'activity') {
+        final lbl = (msg['label'] ?? '').toString().trim();
+        if (lbl.isNotEmpty) {
+          setState(() => _activityLabel = lbl);
+        }
       } else if (type == 'progress_note') {
         final note = (msg['text'] ?? '').toString().trim();
         if (note.isNotEmpty) {
@@ -183,6 +220,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           });
         }
       } else if (type == 'reply') {
+        _stopThinkTicker();
         final reply = (msg['text'] ?? '').toString().trim();
         if (msg['call_id'] != null) _callId = msg['call_id'].toString();
         final lane = (msg['lane'] ?? 'fast').toString();
@@ -514,6 +552,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       _statusText = 'Réflexion...';
       _liveTranscript = text;
     });
+    _startThinkTicker('Analyse...');
 
     // Prefer low-latency WebSocket streaming (gapless prefetched chunks)
     if (_ws != null && _ws!.readyState == WebSocket.open) {
@@ -525,6 +564,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           'voice': _selectedVoice,
           'rate': widget.api.config.voiceRate,
           'language': widget.api.config.language,
+          'lane_mode': widget.api.config.laneMode,
+          'timeout_sec': widget.api.config.proTimeoutSec,
           'agent_name': _agentName,
           'source': 'android_mobile',
         }));
@@ -698,7 +739,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       _ws?.close();
     } catch (_) {}
     if (cid != null && cid.isNotEmpty) {
-      unawaited(widget.api.endVoiceCall(cid, sendTelegram: true));
+      unawaited(widget.api.endVoiceCall(cid, sendTelegram: widget.api.config.sendCallSummaryTg));
     }
 
     if (mounted) {
@@ -710,6 +751,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   void dispose() {
     _closed = true;
     _idleTimer?.cancel();
+    _thinkTimer?.cancel();
     try {
       _speech.stop();
       _stopBgVoiceService();
@@ -800,7 +842,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               // Giant reactive mascot
               LosangeMascot(
                 state: _state,
-                size: 196,
+                size: widget.api.config.mascotSize == 'compact'
+                    ? 152
+                    : (widget.api.config.mascotSize == 'large' ? 228 : 196),
                 primaryColor: primary,
                 onTap: _interrupt,
               ),
@@ -815,6 +859,33 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                   letterSpacing: -0.2,
                 ),
               ),
+              if (widget.api.config.showActivityPill && _state == MascotState.thinking && _activityLabel.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: primary.withOpacity(0.10),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 8,
+                        height: 8,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        _thinkElapsedSec > 0 ? '$_activityLabel · ${_thinkElapsedSec}s' : _activityLabel,
+                        style: TextStyle(color: primary, fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (_latencyBadge.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Container(
@@ -1008,7 +1079,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: _hangupAndSummarize,
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                filter: ImageFilter.blur(
+                  sigmaX: widget.api.config.overlayBlurSigma,
+                  sigmaY: widget.api.config.overlayBlurSigma,
+                ),
                 child: Container(
                   color: (isDark ? Colors.black : const Color(0xFF0F172A)).withOpacity(0.58),
                 ),

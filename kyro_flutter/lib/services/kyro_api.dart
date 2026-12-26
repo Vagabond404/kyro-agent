@@ -137,6 +137,28 @@ class KyroConfig {
   final String voiceMode; // "auto" | "ptt"
   final bool wakeWordEnabled;
   final bool ttsEnabled;
+class KyroConfig {
+  final String serverUrl;
+  final String token;
+  final String agentName;
+  final String model;
+  final String language;
+  final String voiceId;
+  final String voiceRate;
+  final double speakerVolume; // 0.5 .. 1.0
+  final String voiceMode; // "auto" | "ptt"
+  final bool wakeWordEnabled;
+  final bool wakeChimeEnabled;
+  final bool hapticEnabled;
+  final int overlayAutoCloseSec; // 10, 20, 30, 60, 0 (never)
+  final double overlayBlurSigma; // 6, 14, 24
+  final String mascotSize; // "compact" | "normal" | "large"
+  final bool showActivityPill;
+  final bool phoneActionToast;
+  final bool sendCallSummaryTg;
+  final int proTimeoutSec; // 60, 120, 180, 300
+  final String laneMode; // "smart" | "fast" | "pro"
+  final bool ttsEnabled;
   final bool forwardTelegram;
   final int mascotColorValue;
   final String themeMode; // "light" | "dark" | "system"
@@ -149,8 +171,19 @@ class KyroConfig {
     this.language = 'fr_FR',
     this.voiceId = 'fr-FR-RemyMultilingualNeural',
     this.voiceRate = '+10%',
+    this.speakerVolume = 1.0,
     this.voiceMode = 'ptt',
     this.wakeWordEnabled = false,
+    this.wakeChimeEnabled = true,
+    this.hapticEnabled = true,
+    this.overlayAutoCloseSec = 20,
+    this.overlayBlurSigma = 14.0,
+    this.mascotSize = 'normal',
+    this.showActivityPill = true,
+    this.phoneActionToast = true,
+    this.sendCallSummaryTg = true,
+    this.proTimeoutSec = 180,
+    this.laneMode = 'smart',
     this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
@@ -173,8 +206,19 @@ class KyroConfig {
     String? language,
     String? voiceId,
     String? voiceRate,
+    double? speakerVolume,
     String? voiceMode,
     bool? wakeWordEnabled,
+    bool? wakeChimeEnabled,
+    bool? hapticEnabled,
+    int? overlayAutoCloseSec,
+    double? overlayBlurSigma,
+    String? mascotSize,
+    bool? showActivityPill,
+    bool? phoneActionToast,
+    bool? sendCallSummaryTg,
+    int? proTimeoutSec,
+    String? laneMode,
     bool? ttsEnabled,
     bool? forwardTelegram,
     int? mascotColorValue,
@@ -188,8 +232,19 @@ class KyroConfig {
         language: language ?? this.language,
         voiceId: voiceId ?? this.voiceId,
         voiceRate: voiceRate ?? this.voiceRate,
+        speakerVolume: speakerVolume ?? this.speakerVolume,
         voiceMode: voiceMode ?? this.voiceMode,
         wakeWordEnabled: wakeWordEnabled ?? this.wakeWordEnabled,
+        wakeChimeEnabled: wakeChimeEnabled ?? this.wakeChimeEnabled,
+        hapticEnabled: hapticEnabled ?? this.hapticEnabled,
+        overlayAutoCloseSec: overlayAutoCloseSec ?? this.overlayAutoCloseSec,
+        overlayBlurSigma: overlayBlurSigma ?? this.overlayBlurSigma,
+        mascotSize: mascotSize ?? this.mascotSize,
+        showActivityPill: showActivityPill ?? this.showActivityPill,
+        phoneActionToast: phoneActionToast ?? this.phoneActionToast,
+        sendCallSummaryTg: sendCallSummaryTg ?? this.sendCallSummaryTg,
+        proTimeoutSec: proTimeoutSec ?? this.proTimeoutSec,
+        laneMode: laneMode ?? this.laneMode,
         ttsEnabled: ttsEnabled ?? this.ttsEnabled,
         forwardTelegram: forwardTelegram ?? this.forwardTelegram,
         mascotColorValue: mascotColorValue ?? this.mascotColorValue,
@@ -207,8 +262,19 @@ class KyroConfig {
         language: p.getString('kyro_lang') ?? 'fr_FR',
         voiceId: p.getString('kyro_voice_id') ?? 'fr-FR-RemyMultilingualNeural',
         voiceRate: p.getString('kyro_voice_rate') ?? '+10%',
+        speakerVolume: p.getDouble('kyro_speaker_volume') ?? 1.0,
         voiceMode: p.getString('kyro_voice_mode') ?? 'ptt',
         wakeWordEnabled: p.getBool('kyro_wake_word') ?? false,
+        wakeChimeEnabled: p.getBool('kyro_wake_chime') ?? true,
+        hapticEnabled: p.getBool('kyro_haptic') ?? true,
+        overlayAutoCloseSec: p.getInt('kyro_overlay_close_sec') ?? 20,
+        overlayBlurSigma: p.getDouble('kyro_overlay_blur') ?? 14.0,
+        mascotSize: p.getString('kyro_mascot_size') ?? 'normal',
+        showActivityPill: p.getBool('kyro_show_activity') ?? true,
+        phoneActionToast: p.getBool('kyro_phone_toast') ?? true,
+        sendCallSummaryTg: p.getBool('kyro_call_summary_tg') ?? true,
+        proTimeoutSec: p.getInt('kyro_pro_timeout_sec') ?? 180,
+        laneMode: p.getString('kyro_lane_mode') ?? 'smart',
         ttsEnabled: p.getBool('kyro_tts') ?? false,
         forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
         mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
@@ -229,8 +295,19 @@ class KyroConfig {
       await p.setString('kyro_lang', language);
       await p.setString('kyro_voice_id', voiceId);
       await p.setString('kyro_voice_rate', voiceRate);
+      await p.setDouble('kyro_speaker_volume', speakerVolume);
       await p.setString('kyro_voice_mode', voiceMode);
       await p.setBool('kyro_wake_word', wakeWordEnabled);
+      await p.setBool('kyro_wake_chime', wakeChimeEnabled);
+      await p.setBool('kyro_haptic', hapticEnabled);
+      await p.setInt('kyro_overlay_close_sec', overlayAutoCloseSec);
+      await p.setDouble('kyro_overlay_blur', overlayBlurSigma);
+      await p.setString('kyro_mascot_size', mascotSize);
+      await p.setBool('kyro_show_activity', showActivityPill);
+      await p.setBool('kyro_phone_toast', phoneActionToast);
+      await p.setBool('kyro_call_summary_tg', sendCallSummaryTg);
+      await p.setInt('kyro_pro_timeout_sec', proTimeoutSec);
+      await p.setString('kyro_lane_mode', laneMode);
       await p.setBool('kyro_tts', ttsEnabled);
       await p.setBool('kyro_forward_tg', forwardTelegram);
       await p.setInt('kyro_mascot_color', mascotColorValue);

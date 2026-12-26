@@ -688,7 +688,7 @@ async def voice_call_turn(body: VoiceTurnPayload):
 
     sess.add_turn("user", user_text)
     ok, raw_reply, lane = await kyro_voice_engine.run_voice_turn_smart(
-        user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
+        user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=180
     )
     reply, phone_actions = kyro_voice_engine.extract_phone_actions(raw_reply)
     if not reply and phone_actions:
@@ -813,7 +813,17 @@ async def ws_voice_stream(ws: WebSocket):
                 # Instant progressive feedback: if this turn needs the slower Pro agent/tools,
                 # speak a short natural ack IMMEDIATELY instead of leaving dead silence!
                 rate = str(msg.get("rate") or sess.rate or "+10%")
-                if kyro_voice_engine.needs_pro_agent(user_text):
+                lane_mode = str(msg.get("lane_mode") or "smart").lower()
+                turn_timeout = max(30, min(int(msg.get("timeout_sec") or 180), 300))
+                is_pro = (lane_mode == "pro") or (lane_mode != "fast" and kyro_voice_engine.needs_pro_agent(user_text))
+
+                await ws.send_json({
+                    "type": "activity",
+                    "phase": "pro" if is_pro else "fast",
+                    "label": "Analyse & outils..." if is_pro else "Réponse rapide...",
+                })
+
+                if is_pro:
                     ack_text = kyro_voice_engine.pick_pro_ack(user_text)
                     await ws.send_json({
                         "type": "progress_note",
@@ -838,7 +848,7 @@ async def ws_voice_stream(ws: WebSocket):
                         pass
 
                 ok, raw_reply, lane = await kyro_voice_engine.run_voice_turn_smart(
-                    user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
+                    user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=turn_timeout
                 )
                 reply, phone_actions = kyro_voice_engine.extract_phone_actions(raw_reply)
                 if not reply and phone_actions:

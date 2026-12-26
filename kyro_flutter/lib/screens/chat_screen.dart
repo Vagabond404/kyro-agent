@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
@@ -53,6 +54,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _listening = false;
   String? _speakingMsgId;
   bool _hasText = false;
+  int _sendElapsed = 0;
+  Timer? _sendTimer;
 
   static const _suggestions = [
     ('🖥️ État Atlas', 'Fais-moi un résumé rapide de l\'état du serveur atlas'),
@@ -90,6 +93,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _sendTimer?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     try {
@@ -371,11 +375,17 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       widget.session.messages.add(userMsg);
       _sending = true;
+      _sendElapsed = 0;
+    });
+    _sendTimer?.cancel();
+    _sendTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _sending) setState(() => _sendElapsed++);
     });
     widget.onSessionChanged();
     _scrollToEnd();
 
     final res = await widget.api.sendMessage(text, attachments: atts, model: widget.model);
+    _sendTimer?.cancel();
     if (!mounted) return;
 
     final ok = res['ok'] == true;
@@ -401,7 +411,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final phoneActions = res['phone_actions'];
     if (ok && phoneActions is List && phoneActions.isNotEmpty) {
       final pr = await PhoneControl.executeActions(phoneActions);
-      if (mounted && pr.joinedSummary.isNotEmpty) {
+      if (mounted && widget.api.config.phoneActionToast && pr.joinedSummary.isNotEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('📱 ${pr.joinedSummary}'),
@@ -500,13 +510,30 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemCount: messages.length + (_sending ? 1 : 0),
                   itemBuilder: (_, i) {
                     if (i == messages.length && _sending) {
+                      final phase = _sendElapsed >= 25
+                          ? 'Finalisation'
+                          : (_sendElapsed >= 10
+                              ? 'Exécution'
+                              : (_sendElapsed >= 3 ? 'Recherche' : 'Analyse'));
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         child: Row(
                           children: [
                             LosangeMascot(state: MascotState.thinking, size: 32, primaryColor: primary),
                             const SizedBox(width: 10),
-                            Text('${widget.api.config.agentName} réfléchit...', style: TextStyle(color: muted, fontSize: 13.5)),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: primary.withOpacity(0.10),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                widget.api.config.showActivityPill && _sendElapsed > 0
+                                    ? '● $phase · ${_sendElapsed}s'
+                                    : '${widget.api.config.agentName} · $phase...',
+                                style: TextStyle(color: primary, fontSize: 12.5, fontWeight: FontWeight.w600),
+                              ),
+                            ),
                           ],
                         ),
                       );
