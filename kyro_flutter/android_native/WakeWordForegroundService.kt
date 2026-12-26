@@ -46,24 +46,32 @@ class WakeWordForegroundService : Service() {
             return START_NOT_STICKY
         }
 
+        // Android 14/15 hard-crashes with SecurityException / MissingForegroundServiceTypeException
+        // if we start a microphone foreground service before RECORD_AUDIO is granted.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "RECORD_AUDIO not granted yet; stopping WakeWordForegroundService cleanly.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val keyword = intent?.getStringExtra("keyword")?.trim()?.takeIf { it.isNotEmpty() }
             ?: loadKeyword()
         savePrefs(enabled = true, keyword = keyword)
 
         createChannel()
         val notif = buildNotification(keyword)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else 0
-            try {
-                if (fgsType != 0) startForeground(NOTIF_ID, notif, fgsType)
-                else startForeground(NOTIF_ID, notif)
-            } catch (_: Exception) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
                 startForeground(NOTIF_ID, notif)
             }
-        } else {
-            startForeground(NOTIF_ID, notif)
+        } catch (t: Throwable) {
+            Log.e(TAG, "startForeground failed safely: ${t.message}")
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         acquireWakeLock()
@@ -171,8 +179,8 @@ class WakeWordForegroundService : Service() {
                     kws.release()
                 } catch (_: Exception) {}
                 spotter = null
-            } catch (e: Exception) {
-                Log.e(TAG, "WakeWord worker error: ${e.message}", e)
+            } catch (t: Throwable) {
+                Log.e(TAG, "WakeWord worker error: ${t.message}", t)
             }
         }.apply {
             name = "KyroWakeWordThread"

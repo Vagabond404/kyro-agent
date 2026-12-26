@@ -70,6 +70,13 @@ class MainActivity : FlutterActivity() {
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
+                        val hasMic = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!hasMic) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
                         val kw = call.argument<String>("keyword") ?: "Atlas"
                         val intent = Intent(this, WakeWordForegroundService::class.java).apply {
                             action = WakeWordForegroundService.ACTION_START
@@ -79,7 +86,7 @@ class MainActivity : FlutterActivity() {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
                             else startService(intent)
                             result.success(true)
-                        } catch (_: Exception) {
+                        } catch (_: Throwable) {
                             result.success(false)
                         }
                     }

@@ -56,19 +56,23 @@ class VoiceCallForegroundService : Service() {
             .apply { if (contentIntent != null) setContentIntent(contentIntent) }
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            }
-            try {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val hasMic = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                }
                 startForeground(NOTIF_ID, notification, fgsType)
-            } catch (_: Exception) {
+            } else {
                 startForeground(NOTIF_ID, notification)
             }
-        } else {
-            startForeground(NOTIF_ID, notification)
+        } catch (_: Throwable) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         acquireWakeLock()
