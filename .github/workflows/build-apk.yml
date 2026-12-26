@@ -25,7 +25,6 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.27.0"
           channel: stable
           cache: true
 
@@ -33,6 +32,22 @@ jobs:
         working-directory: kyro_flutter
         run: |
           flutter create --platforms=android .
+          python3 -c '
+          import pathlib, re
+          for name in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              p = pathlib.Path(name)
+              if p.exists():
+                  t = p.read_text()
+                  t = re.sub(r"compileSdk\s*=?\s*flutter\.compileSdkVersion", "compileSdk = 36", t)
+                  t = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", t)
+                  p.write_text(t)
+          for name in ["android/settings.gradle", "android/settings.gradle.kts"]:
+              p = pathlib.Path(name)
+              if p.exists():
+                  t = p.read_text()
+                  t = re.sub(r"(id\s*\(?\"org\.jetbrains\.kotlin\.android\"\)?\s*version\s*\")1\.[0-9]+\.[0-9]+(\")", r"\g<1>2.2.20\g<2>", t)
+                  p.write_text(t)
+          '
           cp -r android_widgets/res/* android/app/src/main/res/
           flutter pub get
           flutter build apk --release

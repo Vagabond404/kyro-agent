@@ -14,7 +14,6 @@ dependencies:
   speech_to_text: ^7.0.0
   flutter_tts: ^4.0.2
   home_widget: ^0.7.0
-  flutter_local_notifications: ^17.2.3
 
 dev_dependencies:
   flutter_test:
