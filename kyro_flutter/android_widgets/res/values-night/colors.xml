@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="kyro_bg">#13161C</color>
-    <color name="kyro_surface">#1A1E26</color>
-    <color name="kyro_border">#252A34</color>
-    <color name="kyro_text">#F3F4F6</color>
-    <color name="kyro_muted">#9CA3AF</color>
-    <color name="kyro_primary">#2563EB</color>
+    <color name="kyro_w_bg_top">#FF131926</color>
+    <color name="kyro_w_bg_bot">#FF0B0F17</color>
+    <color name="kyro_w_stroke">#FF222D40</color>
+    <color name="kyro_w_tile_bg">#FF1A2233</color>
+    <color name="kyro_w_tile_stroke">#FF28344B</color>
+    <color name="kyro_w_text">#FFF8FAFC</color>
+    <color name="kyro_w_muted">#FF94A3B8</color>
+    <color name="kyro_w_primary">#FF3B82F6</color>
+    <color name="kyro_w_primary_dark">#FF2563EB</color>
+    <color name="kyro_w_on_primary">#FFFFFFFF</color>
+    <color name="kyro_w_emerald">#FF34D399</color>
+    <color name="kyro_w_badge_bg">#FF062C22</color>
+    <color name="kyro_w_badge_text">#FF6EE7B7</color>
 </resources>
