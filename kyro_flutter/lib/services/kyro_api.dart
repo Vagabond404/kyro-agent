@@ -131,17 +131,6 @@ class KyroConfig {
   final String token;
   final String agentName;
   final String model;
-  final String language; // "fr_FR" | "en_US"
-  final String voiceId;
-  final String voiceRate; // e.g. "+10%"
-  final String voiceMode; // "auto" | "ptt"
-  final bool wakeWordEnabled;
-  final bool ttsEnabled;
-class KyroConfig {
-  final String serverUrl;
-  final String token;
-  final String agentName;
-  final String model;
   final String language;
   final String voiceId;
   final String voiceRate;
