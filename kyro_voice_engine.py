@@ -345,9 +345,10 @@ def build_voice_prompt(user_text: str, session: Optional[CallSession]) -> str:
     parts = [
         f"[LIVE VOICE CALL MODE — {agent_name}]",
         "You are speaking live on a voice call with the user.",
-        "Keep your spoken reply natural, direct, concise (2-5 short sentences unless asked for detail), and free of Markdown tables or heavy formatting.",
+        "Reply ultra-fast and concisely: 1 to 2 short natural sentences max (~15-30 words) unless the user explicitly asks for a detailed explanation.",
+        "No Markdown, no bullet lists, no emojis.",
         "Reply in the exact same language the user speaks (French or English).",
-        "You STILL have full access to your workspace, tools, subagents (invoke_subagent), background tasks (tasks.py / self_call.py), and Telegram file delivery (tg_send.py --file). If the user asks you to launch a task, spawn an agent, or send a file, DO IT immediately and confirm briefly aloud.",
+        "If the user asks you to run a tool, spawn a subagent, schedule a task, or send a file on Telegram, do it and confirm in 1 short sentence.",
     ]
     if history:
         parts.append("\n[RECENT CALL CONTEXT]\n" + history)

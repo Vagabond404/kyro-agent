@@ -674,10 +674,10 @@ async def voice_call_turn(body: VoiceTurnPayload):
     ok, reply = await kyro_voice_engine.run_agy_turn_warm(prompt, sess.model, 90)
     sess.add_turn("assistant", reply)
 
-    spoken = kyro_voice_engine.clean_text_for_speech(reply, max_chars=900)
+    spoken = kyro_voice_engine.clean_text_for_speech(reply, max_chars=550)
     audio_b64 = ""
     if body.return_audio and spoken:
-        mp3 = await kyro_voice_engine.synthesize_mp3_bytes(spoken, voice=sess.voice, rate=sess.rate)
+        mp3 = await kyro_voice_engine.synthesize_mp3_bytes(spoken, voice=sess.voice, rate=sess.rate or "+10%")
         if mp3:
             audio_b64 = base64.b64encode(mp3).decode("ascii")
 
@@ -781,17 +781,26 @@ async def ws_voice_stream(ws: WebSocket):
                 await ws.send_json({"type": "reply", "ok": ok, "text": reply, "call_id": sess.call_id})
                 sentences = kyro_voice_engine.split_into_sentences(reply)
                 await ws.send_json({"type": "status", "state": "speaking", "chunks": len(sentences)})
-                for idx, sent in enumerate(sentences):
-                    mp3 = await kyro_voice_engine.synthesize_mp3_bytes(sent, voice=sess.voice, rate=sess.rate)
-                    if mp3:
-                        await ws.send_json({
-                            "type": "audio_chunk",
-                            "index": idx,
-                            "total": len(sentences),
-                            "text": sent,
-                            "audio_mime": "audio/mpeg",
-                            "data_b64": base64.b64encode(mp3).decode("ascii"),
-                        })
+                if sentences:
+                    # Prefetch ALL sentences concurrently so chunk 2, 3... are ready BEFORE chunk 1 finishes playing (gapless!)
+                    rate = str(msg.get("rate") or sess.rate or "+10%")
+                    tasks = [
+                        asyncio.create_task(
+                            kyro_voice_engine.synthesize_mp3_bytes(sent, voice=sess.voice, rate=rate)
+                        )
+                        for sent in sentences
+                    ]
+                    for idx, (sent, task) in enumerate(zip(sentences, tasks)):
+                        mp3 = await task
+                        if mp3:
+                            await ws.send_json({
+                                "type": "audio_chunk",
+                                "index": idx,
+                                "total": len(sentences),
+                                "text": sent,
+                                "audio_mime": "audio/mpeg",
+                                "data_b64": base64.b64encode(mp3).decode("ascii"),
+                            })
                 await ws.send_json({"type": "turn_done", "call_id": sess.call_id})
 
             elif mtype == "end":

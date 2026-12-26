@@ -1118,10 +1118,14 @@ def get_relevant_context(query: str, user_id: Optional[str] = None, db_path: str
             det = f" ({r['details']})" if r.get("details") else ""
             rel_lines.append(f"• 🔗 {r['person_a']} is {r['relation_type']} of {r['person_b']}{det}")
 
-    # 1. Core Profile, Preferences & Personal Notes (Strictly Personal to this user)
+    # 1. Core Profile, Preferences & Personal Notes (compact, strictly personal)
+    def _clip(txt: str, max_len: int = 220) -> str:
+        s = " ".join((txt or "").split())
+        return s if len(s) <= max_len else s[:max_len].rstrip() + "..."
+
     core_mems = list_memories_by_categories(
         ["profile", "user_profile", "preferences", "user_note"],
-        limit=20,
+        limit=8,
         user_id=user_id,
         include_shared=False,
         db_path=db_path,
@@ -1130,13 +1134,13 @@ def get_relevant_context(query: str, user_id: Optional[str] = None, db_path: str
     for m in core_mems:
         if m["content"] not in seen_contents:
             k_str = f" ({m['key']})" if m.get("key") else ""
-            core_lines.append(f"• [Personal 👤: {m['category']}{k_str}] {m['content']}")
+            core_lines.append(f"• [Personal 👤: {m['category']}{k_str}] {_clip(m['content'], 220)}")
             seen_contents.add(m["content"])
 
-    # 2. Projects & Infrastructure & Rules (Personal + Shared)
+    # 2. Projects & Infrastructure & Rules (compact, Personal + Shared)
     proj_mems = list_memories_by_categories(
         ["projet", "projects", "project", "infra", "rules", "system"],
-        limit=20,
+        limit=6,
         user_id=user_id,
         include_shared=True,
         db_path=db_path,
@@ -1147,18 +1151,18 @@ def get_relevant_context(query: str, user_id: Optional[str] = None, db_path: str
             k_str = f" ({m['key']})" if m.get("key") else ""
             m_uid = m.get("user_id", "")
             scope_tag = "Shared 🌐" if m_uid in ("global", "shared", "default") else "Personal 👤"
-            proj_lines.append(f"• [{scope_tag}: {m['category']}{k_str}] {m['content']}")
+            proj_lines.append(f"• [{scope_tag}: {m['category']}{k_str}] {_clip(m['content'], 220)}")
             seen_contents.add(m["content"])
 
     # 3. Semantic / Keyword search across all other memories (Personal + Shared)
-    semantic_mems = search_memory(query, limit=8, user_id=user_id, include_shared=True, db_path=db_path)
+    semantic_mems = search_memory(query, limit=5, user_id=user_id, include_shared=True, db_path=db_path)
     sem_lines = []
     for m in semantic_mems:
-        if m["score"] > 0.18 and m["content"] not in seen_contents:
+        if m["score"] > 0.22 and m["content"] not in seen_contents:
             k_str = f" ({m['key']})" if m.get("key") else ""
             m_uid = m.get("user_id", "")
             scope_tag = "Shared 🌐" if m_uid in ("global", "shared", "default") else "Personal 👤"
-            sem_lines.append(f"• [{scope_tag}: {m['category']}{k_str}] {m['content']}")
+            sem_lines.append(f"• [{scope_tag}: {m['category']}{k_str}] {_clip(m['content'], 260)}")
             seen_contents.add(m["content"])
 
     mem_sections = []
