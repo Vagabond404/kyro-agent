@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional
 import psutil
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -70,6 +72,228 @@ def _verify_token(authorization: Optional[str] = Header(default=None)) -> None:
 
 
 app = FastAPI(title="KYRO Remote Server Control API", version="1.0.0")
+
+MOBILE_APP_DIR = BASE_DIR / "mobile_app"
+if MOBILE_APP_DIR.is_dir():
+    app.mount("/app", StaticFiles(directory=str(MOBILE_APP_DIR), html=True), name="mobile_app")
+
+
+@app.get("/")
+def root_redirect():
+    return RedirectResponse(url="/app/")
+
+
+class MobileChatPayload(BaseModel):
+    message: str
+    model: Optional[str] = None
+    send_telegram: bool = False
+    timeout: int = 120
+
+
+class MobileTaskPayload(BaseModel):
+    name: str = ""
+    payload: str
+    when: str = "in 15m"
+    action_type: str = "prompt"
+
+
+def _load_paired_pcs_public() -> List[Dict[str, str]]:
+    peers_file = BASE_DIR / "remote_pcs.json"
+    if not peers_file.is_file():
+        return []
+    try:
+        raw = json.loads(peers_file.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return [{"alias": k, "url": str(v.get("url", ""))} for k, v in raw.items() if isinstance(v, dict)]
+    except Exception:
+        pass
+    return []
+
+
+@app.get("/api/mobile/overview", dependencies=[Depends(_verify_token)])
+def mobile_overview():
+    import scheduler_manager
+    mem = psutil.virtual_memory()
+    return {
+        "ok": True,
+        "hostname": socket.gethostname(),
+        "os": platform.platform(),
+        "cpu_percent": psutil.cpu_percent(interval=0.1),
+        "ram_used_percent": mem.percent,
+        "agy": get_agy_status(),
+        "agent": get_agent_status(),
+        "tasks": scheduler_manager.list_tasks(),
+        "pcs": _load_paired_pcs_public(),
+    }
+
+
+@app.get("/api/mobile/pcs", dependencies=[Depends(_verify_token)])
+def mobile_pcs():
+    return {"ok": True, "pcs": _load_paired_pcs_public()}
+
+
+@app.get("/api/mobile/tasks", dependencies=[Depends(_verify_token)])
+def mobile_list_tasks():
+    import scheduler_manager
+    return {"ok": True, "tasks": scheduler_manager.list_tasks()}
+
+
+@app.post("/api/mobile/tasks", dependencies=[Depends(_verify_token)])
+def mobile_create_task(body: MobileTaskPayload):
+    import scheduler_manager
+    tid = scheduler_manager.add_task(
+        name=body.name or body.payload[:32],
+        schedule_expr=body.when or "in 15m",
+        payload=body.payload,
+        action_type=body.action_type or "prompt",
+    )
+    if not tid:
+        raise HTTPException(status_code=400, detail="Invalid task payload.")
+    return {"ok": True, "id": tid, "tasks": scheduler_manager.list_tasks()}
+
+
+@app.delete("/api/mobile/tasks/{task_id}", dependencies=[Depends(_verify_token)])
+def mobile_delete_task(task_id: int):
+    import scheduler_manager
+    deleted = scheduler_manager.delete_task(task_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Task not found.")
+    return {"ok": True, "deleted": task_id}
+
+
+@app.post("/api/mobile/chat", dependencies=[Depends(_verify_token)])
+def mobile_chat(body: MobileChatPayload):
+    import subprocess
+    from config import find_agy_binary, WORKSPACE_DIR
+
+    prompt = (body.message or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Empty message.")
+
+    bin_path = find_agy_binary()
+    if not bin_path:
+        return {"ok": False, "error": "Antigravity CLI (agy) introuvable sur le serveur."}
+
+    cmd = [bin_path, "-p", prompt]
+    if body.model:
+        cmd.extend(["--model", body.model])
+
+    timeout_sec = max(15, min(int(body.timeout or 120), 300))
+    kwargs: Dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "cwd": str(WORKSPACE_DIR if WORKSPACE_DIR.exists() else BASE_DIR),
+        "timeout": timeout_sec,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    try:
+        res = subprocess.run(cmd, **kwargs)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"Timeout après {timeout_sec}s."}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+    reply = (res.stdout or "").strip() or (res.stderr or "").strip()
+    sent_tg = False
+    if body.send_telegram and reply:
+        tg_res = send_telegram_webhook_message(message=reply[:3800], title="KYRO Mobile")
+        sent_tg = bool(tg_res.get("ok"))
+
+    return {"ok": res.returncode == 0, "reply": reply, "returncode": res.returncode, "sent_telegram": sent_tg}
+
+
+# --- Real-Time Approval Queue (for UIA / PC sensitive actions) ---
+import threading as _threading
+import time as _time
+
+_APPROVAL_LOCK = _threading.Lock()
+_APPROVALS: Dict[str, Dict[str, Any]] = {}
+
+
+class ApprovalCreatePayload(BaseModel):
+    source: str = "PC"
+    window: str = ""
+    action: str
+    detail: str = ""
+    ttl_seconds: int = 120
+
+
+class ApprovalDecisionPayload(BaseModel):
+    decision: str  # "allow" | "deny"
+
+
+def _prune_approvals() -> None:
+    now = _time.time()
+    for aid, item in list(_APPROVALS.items()):
+        if item["status"] == "pending" and now >= item["expires_at"]:
+            item["status"] = "expired"
+        if now - item["created_at"] > 3600:
+            _APPROVALS.pop(aid, None)
+
+
+@app.get("/api/mobile/approvals", dependencies=[Depends(_verify_token)])
+def mobile_list_approvals(status: Optional[str] = "pending"):
+    with _APPROVAL_LOCK:
+        _prune_approvals()
+        items = list(_APPROVALS.values())
+        if status and status != "all":
+            items = [x for x in items if x["status"] == status]
+        items.sort(key=lambda x: x["created_at"], reverse=True)
+    return {"ok": True, "approvals": items}
+
+
+@app.post("/api/mobile/approvals", dependencies=[Depends(_verify_token)])
+def mobile_create_approval(body: ApprovalCreatePayload):
+    now = _time.time()
+    ttl = max(15, min(int(body.ttl_seconds or 120), 600))
+    aid = secrets.token_hex(6)
+    item = {
+        "id": aid,
+        "source": (body.source or "PC")[:40],
+        "window": (body.window or "")[:80],
+        "action": (body.action or "")[:120],
+        "detail": (body.detail or "")[:300],
+        "status": "pending",
+        "created_at": now,
+        "expires_at": now + ttl,
+        "decided_at": None,
+    }
+    with _APPROVAL_LOCK:
+        _prune_approvals()
+        _APPROVALS[aid] = item
+    return {"ok": True, "approval": item}
+
+
+@app.get("/api/mobile/approvals/{approval_id}", dependencies=[Depends(_verify_token)])
+def mobile_get_approval(approval_id: str):
+    with _APPROVAL_LOCK:
+        _prune_approvals()
+        item = _APPROVALS.get(approval_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="Approval request not found.")
+    return {"ok": True, "approval": item}
+
+
+@app.post("/api/mobile/approvals/{approval_id}/decide", dependencies=[Depends(_verify_token)])
+def mobile_decide_approval(approval_id: str, body: ApprovalDecisionPayload):
+    dec = (body.decision or "").strip().lower()
+    if dec not in ("allow", "deny"):
+        raise HTTPException(status_code=400, detail="decision must be 'allow' or 'deny'.")
+    with _APPROVAL_LOCK:
+        _prune_approvals()
+        item = _APPROVALS.get(approval_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="Approval request not found.")
+        if item["status"] != "pending":
+            return {"ok": False, "error": f"Already {item['status']}.", "approval": item}
+        item["status"] = dec
+        item["decided_at"] = _time.time()
+    return {"ok": True, "approval": item}
 
 
 class PairPcPayload(BaseModel):

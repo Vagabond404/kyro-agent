@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kyro_bg">#13161C</color>
+    <color name="kyro_surface">#1A1E26</color>
+    <color name="kyro_border">#252A34</color>
+    <color name="kyro_text">#F3F4F6</color>
+    <color name="kyro_muted">#9CA3AF</color>
+    <color name="kyro_primary">#2563EB</color>
+</resources>

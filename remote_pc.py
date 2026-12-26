@@ -107,6 +107,56 @@ def main():
     p_exec.add_argument("--cwd", default=None)
     p_exec.add_argument("--timeout", type=int, default=30)
 
+    p_shot = sub.add_parser("screenshot", help="Capture remote PC screen (requires allow_screenshot)")
+    p_shot.add_argument("alias")
+    p_shot.add_argument("--monitor", type=int, default=1)
+    p_shot.add_argument("--max-width", type=int, default=1600)
+    p_shot.add_argument("--out", default=None)
+
+    p_gwin = sub.add_parser("gui-windows", help="List visible windows on remote PC (requires allow_gui_control)")
+    p_gwin.add_argument("alias")
+
+    p_gfoc = sub.add_parser("gui-focus", help="Focus window matching title")
+    p_gfoc.add_argument("alias")
+    p_gfoc.add_argument("title")
+
+    p_gsnap = sub.add_parser("gui-snapshot", help="Read semantic UI Automation tree (no screenshot)")
+    p_gsnap.add_argument("alias")
+    p_gsnap.add_argument("--window", default=None)
+    p_gsnap.add_argument("--max-elements", type=int, default=80)
+
+    p_gclk = sub.add_parser("gui-click", help="Click element by name/automation_id or coordinates")
+    p_gclk.add_argument("alias")
+    p_gclk.add_argument("--x", type=int, default=None)
+    p_gclk.add_argument("--y", type=int, default=None)
+    p_gclk.add_argument("--name", default=None)
+    p_gclk.add_argument("--id", dest="automation_id", default=None)
+    p_gclk.add_argument("--window", default=None)
+    p_gclk.add_argument("--button", default="left")
+    p_gclk.add_argument("--clicks", type=int, default=1)
+
+    p_gdrg = sub.add_parser("gui-drag", help="Drag and drop between coordinates")
+    p_gdrg.add_argument("alias")
+    p_gdrg.add_argument("from_x", type=int)
+    p_gdrg.add_argument("from_y", type=int)
+    p_gdrg.add_argument("to_x", type=int)
+    p_gdrg.add_argument("to_y", type=int)
+    p_gdrg.add_argument("--duration", type=float, default=0.25)
+
+    p_gtyp = sub.add_parser("gui-type", help="Type text into focused control")
+    p_gtyp.add_argument("alias")
+    p_gtyp.add_argument("text")
+    p_gtyp.add_argument("--enter", action="store_true")
+
+    p_ghot = sub.add_parser("gui-hotkey", help="Send hotkey e.g. ctrl c")
+    p_ghot.add_argument("alias")
+    p_ghot.add_argument("keys", nargs="+")
+
+    p_gscr = sub.add_parser("gui-scroll", help="Scroll mouse wheel")
+    p_gscr.add_argument("alias")
+    p_gscr.add_argument("--dx", type=int, default=0)
+    p_gscr.add_argument("--dy", type=int, default=-3)
+
     args = parser.parse_args()
 
     if args.cmd == "pair":
@@ -145,6 +195,37 @@ def main():
         print(json.dumps(_request(args.alias, "POST", "/api/bridge/fs/delete", {"path": args.path}), indent=2, ensure_ascii=False))
     elif args.cmd == "exec":
         print(json.dumps(_request(args.alias, "POST", "/api/bridge/exec", {"command": args.command, "cwd": args.cwd, "timeout": args.timeout}, timeout=args.timeout + 10), indent=2, ensure_ascii=False))
+    elif args.cmd == "screenshot":
+        res = _request(args.alias, "POST", "/api/bridge/screenshot", {"monitor": args.monitor, "max_width": args.max_width}, timeout=20.0)
+        if res.get("ok") and args.out and res.get("data_b64"):
+            import base64
+            out_path = Path(args.out).expanduser().resolve()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(base64.b64decode(res["data_b64"]))
+            res = {k: v for k, v in res.items() if k != "data_b64"}
+            res["saved_to"] = str(out_path)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-windows":
+        print(json.dumps(_request(args.alias, "GET", "/api/bridge/gui/windows"), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-focus":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/focus", {"title": args.title}), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-snapshot":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/snapshot", {"window_title": args.window, "max_elements": args.max_elements}), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-click":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/click", {
+            "x": args.x, "y": args.y, "button": args.button, "clicks": args.clicks,
+            "element_name": args.name, "automation_id": args.automation_id, "window_title": args.window,
+        }), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-drag":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/drag", {
+            "from_x": args.from_x, "from_y": args.from_y, "to_x": args.to_x, "to_y": args.to_y, "duration": args.duration,
+        }), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-type":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/type", {"text": args.text, "press_enter": args.enter}), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-hotkey":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/hotkey", {"keys": args.keys}), indent=2, ensure_ascii=False))
+    elif args.cmd == "gui-scroll":
+        print(json.dumps(_request(args.alias, "POST", "/api/bridge/gui/scroll", {"dx": args.dx, "dy": args.dy}), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -204,7 +204,7 @@ class QuotaManager:
             return self._live_quota_cache or {}
 
         import subprocess
-        # 1. Primary: structured `agy usage --json` subcommand (agy 1.5.22+ / 1.6.1+)
+        # 1. Primary: structured `agy usage --json` subcommand (agy 1.5.22+ / 1.6.4+)
         try:
             res_j = subprocess.run(
                 [bin_path, "usage", "--json"],

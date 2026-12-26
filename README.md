@@ -1,7 +1,7 @@
 # ⚡ KYRO Agent v1.0.1 — Autonomous AI Agent & Mesh Control Center
 
 [![Python Version](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Antigravity CLI](https://img.shields.io/badge/antigravity--cli-v1.6.1%2B-orange.svg)](https://antigravity.google)
+[![Antigravity CLI](https://img.shields.io/badge/antigravity--cli-v1.6.4%2B-orange.svg)](https://antigravity.google)
 [![Tests Status](https://img.shields.io/badge/tests-52%20passed-brightgreen.svg)](#running-tests)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#installation--quick-start)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)

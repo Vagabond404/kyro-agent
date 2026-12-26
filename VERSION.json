@@ -3,8 +3,8 @@
   "tagline": "Autonomous AI Agent & Mesh Control Center",
   "bot_version": "1.0.1",
   "release_channel": "V1.0",
-  "min_agy_version": "1.6.1",
+  "min_agy_version": "1.6.4",
   "repository": "https://github.com/Vagabond404/kyro-agent.git",
   "branch": "main",
-  "changelog": "KYRO v1.0.1 (Antigravity CLI v1.6.1 & Gemini Helium Update): Full Gemini Helium support across all plans & /helium preset, structured `agy usage --json` live quota engine, resilient Windows CLI manifest updater (bypasses 10m Go HTTP timeout), fixed stream-json cumulative token double-counting, fixed `--model`/`--effort` conflicts & Orchestrator effort crash, updated tool whitelist (`read_file`/`write_file`/`edit_file`/`run_workflow`/`swarm`), and fixed Google account pool snapshot before no-browser logout."
+  "changelog": "KYRO v1.0.1 (Antigravity CLI v1.6.4 compatibility update): Updated minimum CLI target to agy v1.6.4, keeping full Gemini Helium support across all plans, structured `agy usage --json` live quota engine, resilient Windows CLI manifest updater, stream-json cumulative token deltas, `--model`/`--effort` conflict normalization, and documented v1.6.2–v1.6.4 behavior changes (headless session visibility, local subagent nesting depth 5, `ask` overrides `allow`, remote-agent `/rewind` & `/diff`)."
 }

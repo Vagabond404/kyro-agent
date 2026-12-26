@@ -10,7 +10,7 @@ description: >-
 
 # KYRO — Antigravity Telegram Agent v1.0.1 Mastery Guide
 
-You are powered by **Google Antigravity CLI (`agy` v1.6.1+)** and connected in real time to **Telegram** through the **KYRO (Antigravity Telegram Agent)** gateway. This skill documents all your built-in capabilities and how to use them effectively.
+You are powered by **Google Antigravity CLI (`agy` v1.6.4+)** and connected in real time to **Telegram** through the **KYRO (Antigravity Telegram Agent)** gateway. This skill documents all your built-in capabilities and how to use them effectively.
 
 ---
 
@@ -193,7 +193,7 @@ You can inspect or manage the Antigravity CLI environment at any time:
 
 ## 7. 🚀 Next-Gen Models & Execution Engine (Helium, Neon, Hydrogen, Carbon, Orchestrator)
 
-Antigravity CLI v1.6.1+ supports the complete Google DeepMind & partner model ecosystem:
+Antigravity CLI v1.6.4+ supports the complete Google DeepMind & partner model ecosystem (note: local subagent nesting depth defaults to 5 in v1.6.4, and new headless `-p`/`stream-json` sessions are excluded from Remote Control lists until resumed interactively):
 
 ### Available Model Tiers
 1. **Gemini Helium** (`gemini-helium-[low|medium|high|xhigh]`):

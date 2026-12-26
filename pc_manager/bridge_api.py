@@ -369,3 +369,184 @@ def bridge_exec(req: ExecReq, ctx: Dict[str, Any] = Depends(_verify_bridge_acces
     except Exception as e:
         log_bridge_event(ctx["client_ip"], "EXEC", req.command, "ERROR", str(e))
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class ScreenshotReq(BaseModel):
+    monitor: int = 1
+    max_width: int = 1600
+    quality: int = 80
+
+
+@router.post("/screenshot")
+def bridge_screenshot(req: ScreenshotReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    cfg = ctx["cfg"]
+    if not cfg.get("allow_screenshot", False):
+        log_bridge_event(ctx["client_ip"], "SCREENSHOT", f"monitor={req.monitor}", "DENIED", "allow_screenshot=False")
+        raise HTTPException(status_code=403, detail="Screen viewing permission is disabled on this PC.")
+
+    import base64
+    import io
+    try:
+        import mss
+        from PIL import Image
+    except ImportError as e:
+        log_bridge_event(ctx["client_ip"], "SCREENSHOT", f"monitor={req.monitor}", "ERROR", str(e))
+        raise HTTPException(status_code=501, detail=f"Screenshot dependencies missing: {e}")
+
+    try:
+        with mss.mss() as sct:
+            idx = max(0, min(int(req.monitor), len(sct.monitors) - 1))
+            shot = sct.grab(sct.monitors[idx])
+            img = Image.frombytes("RGB", shot.size, shot.rgb)
+
+        max_w = max(320, min(int(req.max_width or 1600), 3840))
+        if img.width > max_w:
+            ratio = max_w / float(img.width)
+            img = img.resize((max_w, max(1, int(img.height * ratio))), Image.LANCZOS)
+
+        quality = max(30, min(int(req.quality or 80), 95))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        log_bridge_event(ctx["client_ip"], "SCREENSHOT", f"monitor={idx}", "ALLOWED", f"{img.width}x{img.height}")
+        return {
+            "ok": True,
+            "monitor": idx,
+            "width": img.width,
+            "height": img.height,
+            "mime": "image/jpeg",
+            "data_b64": b64,
+        }
+    except Exception as e:
+        log_bridge_event(ctx["client_ip"], "SCREENSHOT", f"monitor={req.monitor}", "ERROR", str(e))
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# --- Native Windows UI Automation (UIA / Zero-Screenshot GUI Control) ---
+
+def _require_gui_control(ctx: Dict[str, Any], action: str, target: str) -> None:
+    if not ctx["cfg"].get("allow_gui_control", False):
+        log_bridge_event(ctx["client_ip"], action, target, "DENIED", "allow_gui_control=False")
+        raise HTTPException(status_code=403, detail="GUI control (UIA) permission is disabled on this PC.")
+
+
+class GuiSnapshotReq(BaseModel):
+    window_title: Optional[str] = None
+    max_elements: int = 80
+    max_depth: int = 5
+
+
+class GuiClickReq(BaseModel):
+    x: Optional[int] = None
+    y: Optional[int] = None
+    button: str = "left"
+    clicks: int = 1
+    element_name: Optional[str] = None
+    automation_id: Optional[str] = None
+    window_title: Optional[str] = None
+
+
+class GuiDragReq(BaseModel):
+    from_x: int
+    from_y: int
+    to_x: int
+    to_y: int
+    duration: float = 0.25
+    button: str = "left"
+
+
+class GuiTypeReq(BaseModel):
+    text: str
+    press_enter: bool = False
+
+
+class GuiHotkeyReq(BaseModel):
+    keys: List[str]
+
+
+class GuiScrollReq(BaseModel):
+    dx: int = 0
+    dy: int = -3
+    x: Optional[int] = None
+    y: Optional[int] = None
+
+
+class GuiFocusReq(BaseModel):
+    title: str
+
+
+@router.get("/gui/windows")
+def bridge_gui_windows(ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    _require_gui_control(ctx, "GUI_WINDOWS", "list")
+    from pc_manager import ui_automation as uia
+    wins = uia.list_windows()
+    log_bridge_event(ctx["client_ip"], "GUI_WINDOWS", "list", "ALLOWED", f"{len(wins)} windows")
+    return {"ok": True, "windows": wins}
+
+
+@router.post("/gui/focus")
+def bridge_gui_focus(req: GuiFocusReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    _require_gui_control(ctx, "GUI_FOCUS", req.title)
+    from pc_manager import ui_automation as uia
+    res = uia.focus_window(req.title)
+    log_bridge_event(ctx["client_ip"], "GUI_FOCUS", req.title, "ALLOWED" if res.get("ok") else "ERROR")
+    return res
+
+
+@router.post("/gui/snapshot")
+def bridge_gui_snapshot(req: GuiSnapshotReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    _require_gui_control(ctx, "GUI_SNAPSHOT", req.window_title or "active")
+    from pc_manager import ui_automation as uia
+    res = uia.snapshot_ui_tree(window_title=req.window_title, max_elements=req.max_elements, max_depth=req.max_depth)
+    log_bridge_event(ctx["client_ip"], "GUI_SNAPSHOT", str(res.get("window", "active")), "ALLOWED" if res.get("ok") else "ERROR", f"{res.get('count', 0)} els")
+    return res
+
+
+@router.post("/gui/click")
+def bridge_gui_click(req: GuiClickReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    target = req.element_name or req.automation_id or f"({req.x},{req.y})"
+    _require_gui_control(ctx, "GUI_CLICK", target)
+    from pc_manager import ui_automation as uia
+    res = uia.click(
+        x=req.x, y=req.y, button=req.button, clicks=req.clicks,
+        element_name=req.element_name, automation_id=req.automation_id, window_title=req.window_title,
+    )
+    log_bridge_event(ctx["client_ip"], "GUI_CLICK", target, "ALLOWED" if res.get("ok") else "ERROR")
+    return res
+
+
+@router.post("/gui/drag")
+def bridge_gui_drag(req: GuiDragReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    target = f"({req.from_x},{req.from_y})->({req.to_x},{req.to_y})"
+    _require_gui_control(ctx, "GUI_DRAG", target)
+    from pc_manager import ui_automation as uia
+    res = uia.drag(req.from_x, req.from_y, req.to_x, req.to_y, duration=req.duration, button=req.button)
+    log_bridge_event(ctx["client_ip"], "GUI_DRAG", target, "ALLOWED" if res.get("ok") else "ERROR")
+    return res
+
+
+@router.post("/gui/type")
+def bridge_gui_type(req: GuiTypeReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    _require_gui_control(ctx, "GUI_TYPE", f"{len(req.text)} chars")
+    from pc_manager import ui_automation as uia
+    res = uia.type_text(req.text, press_enter=req.press_enter)
+    log_bridge_event(ctx["client_ip"], "GUI_TYPE", f"{len(req.text)} chars", "ALLOWED")
+    return res
+
+
+@router.post("/gui/hotkey")
+def bridge_gui_hotkey(req: GuiHotkeyReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    _require_gui_control(ctx, "GUI_HOTKEY", "+".join(req.keys))
+    from pc_manager import ui_automation as uia
+    res = uia.hotkey(req.keys)
+    log_bridge_event(ctx["client_ip"], "GUI_HOTKEY", "+".join(req.keys), "ALLOWED" if res.get("ok") else "ERROR")
+    return res
+
+
+@router.post("/gui/scroll")
+def bridge_gui_scroll(req: GuiScrollReq, ctx: Dict[str, Any] = Depends(_verify_bridge_access)):
+    _require_gui_control(ctx, "GUI_SCROLL", f"dx={req.dx},dy={req.dy}")
+    from pc_manager import ui_automation as uia
+    res = uia.scroll(dx=req.dx, dy=req.dy, x=req.x, y=req.y)
+    log_bridge_event(ctx["client_ip"], "GUI_SCROLL", f"dx={req.dx},dy={req.dy}", "ALLOWED")
+    return res

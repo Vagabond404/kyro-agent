@@ -350,7 +350,7 @@ def get_agent_status() -> Dict[str, Any]:
     agent_dir = _get_agent_dir()
     bot_exists = (agent_dir / "bot.py").is_file()
     version_file = agent_dir / "VERSION.json"
-    version_info = {"bot_version": "unknown", "min_agy_version": "1.6.1", "changelog": ""}
+    version_info = {"bot_version": "unknown", "min_agy_version": "1.6.4", "changelog": ""}
     if version_file.is_file():
         try:
             version_info.update(json.loads(version_file.read_text(encoding="utf-8")))
@@ -376,7 +376,7 @@ def get_agent_status() -> Dict[str, Any]:
         "running": len(pids) > 0,
         "pids": pids,
         "bot_version": version_info.get("bot_version", "unknown"),
-        "min_agy_version": version_info.get("min_agy_version", "1.6.1"),
+        "min_agy_version": version_info.get("min_agy_version", "1.6.4"),
         "changelog": version_info.get("changelog", ""),
         "has_telegram_token": bool(tg_token),
         "telegram_token_masked": _mask_token(tg_token),

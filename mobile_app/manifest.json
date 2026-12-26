@@ -1,0 +1,19 @@
+{
+  "name": "KYRO",
+  "short_name": "KYRO",
+  "description": "Compagnon IA mobile KYRO (Losange) connecté à ton serveur Antigravity CLI.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#0B1120",
+  "theme_color": "#0F172A",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/app/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

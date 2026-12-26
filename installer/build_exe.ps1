@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "2. Compiling Inno Setup Installer (KYRO_Setup_v1.0.0.exe)..." -ForegroundColor Cyan
+Write-Host "2. Compiling Inno Setup Installer (KYRO_Setup_v1.0.1.exe)..." -ForegroundColor Cyan
 $Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $Iscc)) {
     Write-Host "[ERR] Inno Setup 6 (ISCC.exe) not found at $Iscc" -ForegroundColor Red
@@ -45,4 +45,4 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "[OK] Built Windows Installer: $Root\dist\KYRO_Setup_v1.0.0.exe" -ForegroundColor Green
+Write-Host "[OK] Built Windows Installer: $Root\dist\KYRO_Setup_v1.0.1.exe" -ForegroundColor Green

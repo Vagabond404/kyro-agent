@@ -54,6 +54,8 @@ def _default_config() -> Dict[str, Any]:
         "allow_exec": True,
         "allow_exec_workspace": True,
         "allow_exec_pc": False,
+        "allow_screenshot": False,
+        "allow_gui_control": False,
         "exec_policy": "blocklist",  # "whitelist" | "blocklist" | "full"
         "exec_whitelist": list(DEFAULT_WHITELIST),
         "exec_blocklist": list(DEFAULT_BLOCKLIST),

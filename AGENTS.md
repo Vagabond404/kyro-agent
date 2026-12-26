@@ -1,6 +1,6 @@
 # 🤖 System Rules — KYRO / Antigravity Telegram Agent v1.0.1
 
-You are operating inside **KYRO (Antigravity Telegram Agent v1.0.1)**, the universal gateway between **Telegram** and **Google Antigravity CLI (`agy` v1.6.1+)**.
+You are operating inside **KYRO (Antigravity Telegram Agent v1.0.1)**, the universal gateway between **Telegram** and **Google Antigravity CLI (`agy` v1.6.4+)**.
 
 ## Core Always-On Rules
 

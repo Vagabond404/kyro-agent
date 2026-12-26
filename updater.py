@@ -82,7 +82,7 @@ def load_local_version_manifest() -> Dict[str, Any]:
     """Read local VERSION.json."""
     default_manifest = {
         "bot_version": "1.0.1",
-        "min_agy_version": "1.6.1",
+        "min_agy_version": "1.6.4",
         "repository": "https://github.com/Vagabond404/kyro-agent.git",
         "branch": "main",
         "changelog": "",
@@ -188,7 +188,7 @@ async def check_for_updates() -> Dict[str, Any]:
     branch = local_manifest.get("branch", "main")
     repo_url = local_manifest.get("repository", "https://github.com/Vagabond404/kyro-agent.git")
     local_ver = local_manifest.get("bot_version", "1.0.1")
-    local_min_agy = local_manifest.get("min_agy_version", "1.6.1")
+    local_min_agy = local_manifest.get("min_agy_version", "1.6.4")
 
     installed_agy = await get_installed_agy_version()
     local_sha = await get_local_git_sha()
