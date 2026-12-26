@@ -60,8 +60,8 @@ jobs:
                   t = re.sub(r"targetSdk\s*=?\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
                   t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
                   if name.endswith(".kts"):
-                      if 'sherpa-onnx.aar' not in t:
-                          t = t + '\ndependencies {\n    implementation(files("libs/sherpa-onnx.aar"))\n}\n'
+                      if "sherpa-onnx.aar" not in t:
+                          t = t + "\ndependencies {\n    implementation(files(\"libs/sherpa-onnx.aar\"))\n}\n"
                       # Clean abiFilters so no orphan lib/x86_64/libdartjni.so without libflutter.so
                       if "abiFilters" not in t:
                           t = t.replace(
