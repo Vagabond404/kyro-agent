@@ -4,9 +4,133 @@ import 'package:home_widget/home_widget.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+class ModelInfo {
+  final String id;
+  final String label;
+  final String subtitle;
+  const ModelInfo({required this.id, required this.label, required this.subtitle});
+}
+
+const List<ModelInfo> kDefaultModels = [
+  ModelInfo(id: 'gemini-helium-high', label: 'Gemini Helium', subtitle: 'Rapide & efficace'),
+  ModelInfo(id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen', subtitle: 'Équilibré'),
+  ModelInfo(id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon', subtitle: 'Raisonnement rapide'),
+  ModelInfo(id: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon', subtitle: 'Analyse profonde'),
+  ModelInfo(id: 'gemini-pro-orchestrator', label: 'Orchestrator', subtitle: 'Planificateur + exécuteur'),
+  ModelInfo(id: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5', subtitle: 'Code & précision'),
+];
+
+class ChatAttachment {
+  final String name;
+  final String mimeType;
+  final String? base64Data;
+  final String? localPath;
+  final int sizeBytes;
+
+  const ChatAttachment({
+    required this.name,
+    required this.mimeType,
+    this.base64Data,
+    this.localPath,
+    this.sizeBytes = 0,
+  });
+
+  bool get isImage => mimeType.startsWith('image/');
+
+  Map<String, dynamic> toApiJson() => {
+        'name': name,
+        'mime_type': mimeType,
+        'data_b64': base64Data ?? '',
+      };
+
+  Map<String, dynamic> toMetaJson() => {
+        'name': name,
+        'mime_type': mimeType,
+        'size_bytes': sizeBytes,
+      };
+
+  factory ChatAttachment.fromMetaJson(Map<String, dynamic> json) => ChatAttachment(
+        name: (json['name'] ?? 'file').toString(),
+        mimeType: (json['mime_type'] ?? 'application/octet-stream').toString(),
+        sizeBytes: (json['size_bytes'] is num) ? (json['size_bytes'] as num).toInt() : 0,
+      );
+}
+
+class ChatMessage {
+  final String id;
+  final String text;
+  final bool isUser;
+  final DateTime createdAt;
+  final List<ChatAttachment> attachments;
+  final bool isError;
+
+  const ChatMessage({
+    required this.id,
+    required this.text,
+    required this.isUser,
+    required this.createdAt,
+    this.attachments = const [],
+    this.isError = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'isUser': isUser,
+        'createdAt': createdAt.toIso8601String(),
+        'attachments': attachments.map((a) => a.toMetaJson()).toList(),
+        'isError': isError,
+      };
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
+        id: (json['id'] ?? '').toString(),
+        text: (json['text'] ?? '').toString(),
+        isUser: json['isUser'] == true,
+        createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ?? DateTime.now(),
+        attachments: ((json['attachments'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(ChatAttachment.fromMetaJson)
+            .toList(),
+        isError: json['isError'] == true,
+      );
+}
+
+class ChatSession {
+  final String id;
+  String title;
+  final DateTime updatedAt;
+  final List<ChatMessage> messages;
+
+  ChatSession({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+    List<ChatMessage>? messages,
+  }) : messages = messages ?? [];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'updatedAt': updatedAt.toIso8601String(),
+        'messages': messages.map((m) => m.toJson()).toList(),
+      };
+
+  factory ChatSession.fromJson(Map<String, dynamic> json) => ChatSession(
+        id: (json['id'] ?? DateTime.now().millisecondsSinceEpoch.toString()).toString(),
+        title: (json['title'] ?? 'Nouvelle discussion').toString(),
+        updatedAt: DateTime.tryParse((json['updatedAt'] ?? '').toString()) ?? DateTime.now(),
+        messages: ((json['messages'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(ChatMessage.fromJson)
+            .toList(),
+      );
+}
+
 class KyroConfig {
   final String serverUrl;
   final String token;
+  final String model;
+  final String language; // "fr_FR" | "en_US"
   final bool ttsEnabled;
   final bool forwardTelegram;
   final int mascotColorValue;
@@ -15,7 +139,9 @@ class KyroConfig {
   const KyroConfig({
     this.serverUrl = '',
     this.token = '',
-    this.ttsEnabled = true,
+    this.model = 'gemini-helium-high',
+    this.language = 'fr_FR',
+    this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
     this.themeMode = 'dark',
@@ -27,34 +153,88 @@ class KyroConfig {
         _ => ThemeMode.dark,
       };
 
+  String get ttsLocale => language.replaceAll('_', '-');
+
+  KyroConfig copyWith({
+    String? serverUrl,
+    String? token,
+    String? model,
+    String? language,
+    bool? ttsEnabled,
+    bool? forwardTelegram,
+    int? mascotColorValue,
+    String? themeMode,
+  }) =>
+      KyroConfig(
+        serverUrl: serverUrl ?? this.serverUrl,
+        token: token ?? this.token,
+        model: model ?? this.model,
+        language: language ?? this.language,
+        ttsEnabled: ttsEnabled ?? this.ttsEnabled,
+        forwardTelegram: forwardTelegram ?? this.forwardTelegram,
+        mascotColorValue: mascotColorValue ?? this.mascotColorValue,
+        themeMode: themeMode ?? this.themeMode,
+      );
+
   static Future<KyroConfig> load() async {
-    final p = await SharedPreferences.getInstance();
-    return KyroConfig(
-      serverUrl: p.getString('kyro_server_url') ?? '',
-      token: p.getString('kyro_server_token') ?? '',
-      ttsEnabled: p.getBool('kyro_tts') ?? true,
-      forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
-      mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
-      themeMode: p.getString('kyro_theme_mode') ?? 'dark',
-    );
+    try {
+      final p = await SharedPreferences.getInstance();
+      return KyroConfig(
+        serverUrl: p.getString('kyro_server_url') ?? '',
+        token: p.getString('kyro_server_token') ?? '',
+        model: p.getString('kyro_model') ?? 'gemini-helium-high',
+        language: p.getString('kyro_lang') ?? 'fr_FR',
+        ttsEnabled: p.getBool('kyro_tts') ?? false,
+        forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
+        mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
+        themeMode: p.getString('kyro_theme_mode') ?? 'dark',
+      );
+    } catch (_) {
+      return const KyroConfig();
+    }
   }
 
   Future<void> save() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('kyro_server_url', serverUrl.trim());
-    await p.setString('kyro_server_token', token.trim());
-    await p.setBool('kyro_tts', ttsEnabled);
-    await p.setBool('kyro_forward_tg', forwardTelegram);
-    await p.setInt('kyro_mascot_color', mascotColorValue);
-    await p.setString('kyro_theme_mode', themeMode);
-    // Sync appearance settings to Android home-screen widgets
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('kyro_server_url', serverUrl.trim());
+      await p.setString('kyro_server_token', token.trim());
+      await p.setString('kyro_model', model);
+      await p.setString('kyro_lang', language);
+      await p.setBool('kyro_tts', ttsEnabled);
+      await p.setBool('kyro_forward_tg', forwardTelegram);
+      await p.setInt('kyro_mascot_color', mascotColorValue);
+      await p.setString('kyro_theme_mode', themeMode);
+    } catch (_) {}
+
+    // Safe non-fatal sync to optional home screen widgets
     try {
       await HomeWidget.saveWidgetData('theme_mode', themeMode);
       await HomeWidget.saveWidgetData('mascot_color', mascotColorValue);
-      await HomeWidget.updateWidget(name: 'KyroCompactWidgetProvider');
-      await HomeWidget.updateWidget(name: 'KyroActionsWidgetProvider');
-      await HomeWidget.updateWidget(name: 'KyroStatusWidgetProvider');
-      await HomeWidget.updateWidget(name: 'KyroBarWidgetProvider');
+    } catch (_) {}
+  }
+
+  static Future<List<ChatSession>> loadSessions() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('kyro_sessions_v2');
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(ChatSession.fromJson)
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> saveSessions(List<ChatSession> sessions) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final capped = sessions.take(30).map((s) => s.toJson()).toList();
+      await p.setString('kyro_sessions_v2', jsonEncode(capped));
     } catch (_) {}
   }
 }
@@ -66,7 +246,7 @@ class KyroApi {
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
-        if (config.token.isNotEmpty) 'Authorization': 'Bearer ${config.token}',
+        if (config.token.trim().isNotEmpty) 'Authorization': 'Bearer ${config.token.trim()}',
       };
 
   Uri _uri(String path) {
@@ -74,9 +254,11 @@ class KyroApi {
     return Uri.parse('$base$path');
   }
 
+  bool get isConfigured => config.serverUrl.trim().isNotEmpty;
+
   Future<Map<String, dynamic>> getOverview() async {
-    if (config.serverUrl.isEmpty) {
-      return {'ok': false, 'error': 'Server not configured.'};
+    if (!isConfigured) {
+      return {'ok': false, 'error': 'Serveur non configuré.'};
     }
     try {
       final res = await http
@@ -88,9 +270,6 @@ class KyroApi {
           await HomeWidget.saveWidgetData('status', 'Online');
           await HomeWidget.saveWidgetData('cpu', '${(data['cpu_percent'] ?? 0).round()}%');
           await HomeWidget.saveWidgetData('ram', '${(data['ram_used_percent'] ?? 0).round()}%');
-          await HomeWidget.saveWidgetData('tasks', '${((data['tasks'] as List?) ?? []).length}');
-          await HomeWidget.updateWidget(name: 'KyroStatusWidgetProvider');
-          await HomeWidget.updateWidget(name: 'KyroActionsWidgetProvider');
         } catch (_) {}
       }
       return data;
@@ -99,26 +278,64 @@ class KyroApi {
     }
   }
 
-  Future<Map<String, dynamic>> sendMessage(String message) async {
+  Future<List<ModelInfo>> getModels() async {
+    if (!isConfigured) return kDefaultModels;
     try {
+      final res = await http
+          .get(_uri('/api/mobile/models'), headers: _headers)
+          .timeout(const Duration(seconds: 6));
+      final data = _decode(res);
+      if (data['ok'] == true && data['models'] is List) {
+        final list = (data['models'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((m) => ModelInfo(
+                  id: (m['id'] ?? '').toString(),
+                  label: (m['label'] ?? m['id'] ?? '').toString(),
+                  subtitle: (m['subtitle'] ?? '').toString(),
+                ))
+            .where((m) => m.id.isNotEmpty)
+            .toList();
+        if (list.isNotEmpty) return list;
+      }
+    } catch (_) {}
+    return kDefaultModels;
+  }
+
+  Future<Map<String, dynamic>> sendMessage(
+    String message, {
+    List<ChatAttachment> attachments = const [],
+    String? model,
+  }) async {
+    if (!isConfigured) {
+      return {
+        'ok': false,
+        'error': 'Configure l\'URL Tailscale et le token dans Paramètres.',
+      };
+    }
+    try {
+      final payload = <String, dynamic>{
+        'message': message,
+        'model': model ?? config.model,
+        'send_telegram': config.forwardTelegram,
+        'timeout': 180,
+        if (attachments.isNotEmpty)
+          'attachments': attachments.map((a) => a.toApiJson()).toList(),
+      };
       final res = await http
           .post(
             _uri('/api/mobile/chat'),
             headers: _headers,
-            body: jsonEncode({
-              'message': message,
-              'send_telegram': config.forwardTelegram,
-            }),
+            body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 120));
+          .timeout(const Duration(seconds: 190));
       return _decode(res);
     } catch (e) {
-      return {'ok': false, 'error': e.toString()};
+      return {'ok': false, 'error': 'Connexion impossible : $e'};
     }
   }
 
   Future<List<dynamic>> getPendingApprovals() async {
-    if (config.serverUrl.isEmpty) return const [];
+    if (!isConfigured) return const [];
     try {
       final res = await http
           .get(_uri('/api/mobile/approvals?status=pending'), headers: _headers)
@@ -156,7 +373,7 @@ class KyroApi {
             _uri('/api/mobile/tasks'),
             headers: _headers,
             body: jsonEncode({
-              'name': payload.length > 32 ? payload.substring(0, 32) : payload,
+              'name': payload.length > 36 ? payload.substring(0, 36) : payload,
               'payload': payload,
               'when': when,
             }),
@@ -194,7 +411,10 @@ class KyroApi {
     try {
       final body = jsonDecode(utf8.decode(res.bodyBytes));
       if (body is Map<String, dynamic>) {
-        if (res.statusCode >= 400) body['ok'] = false;
+        if (res.statusCode >= 400) {
+          body['ok'] = false;
+          body['error'] ??= body['detail'] ?? 'HTTP ${res.statusCode}';
+        }
         return body;
       }
       return {'ok': res.statusCode < 400};

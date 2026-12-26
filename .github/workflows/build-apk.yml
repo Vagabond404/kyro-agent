@@ -36,15 +36,15 @@ jobs:
           python3 -c '
           import pathlib, re
 
-          # 1. Patch build.gradle(.kts) with compileSdk 36, minSdk 21, targetSdk 35, and release signing
+          # 1. Patch build.gradle(.kts) with compileSdk 36, minSdk 23, targetSdk 35, release signing, and no R8 crash stripping
           for name in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
               p = pathlib.Path(name)
               if p.exists():
                   t = p.read_text()
                   t = re.sub(r"compileSdk\s*=?\s*flutter\.compileSdkVersion", "compileSdk = 36", t)
                   t = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", t)
-                  t = re.sub(r"minSdk\s*=?\s*flutter\.minSdkVersion", "minSdk = 21", t)
-                  t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", t)
+                  t = re.sub(r"minSdk\s*=?\s*flutter\.minSdkVersion", "minSdk = 23", t)
+                  t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", t)
                   t = re.sub(r"targetSdk\s*=?\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
                   t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
                   if name.endswith(".kts"):
@@ -58,6 +58,16 @@ jobs:
               }
               buildTypes {"""
                       t = t.replace("    buildTypes {", signing_block, 1)
+                      t = re.sub(
+                          r"getByName\(\"release\"\)\s*\{([^}]*)\}",
+                          """getByName("release") {
+                      signingConfig = signingConfigs.getByName("release")
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }""",
+                          t,
+                          count=1,
+                      )
                       t = t.replace("signingConfig = signingConfigs.getByName(\"debug\")", "signingConfig = signingConfigs.getByName(\"release\")")
                   else:
                       signing_block = """    signingConfigs {
@@ -70,6 +80,16 @@ jobs:
               }
               buildTypes {"""
                       t = t.replace("    buildTypes {", signing_block, 1)
+                      t = re.sub(
+                          r"release\s*\{([^}]*)\}",
+                          """release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                      shrinkResources false
+                  }""",
+                          t,
+                          count=1,
+                      )
                       t = t.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
                   p.write_text(t)
 
@@ -81,18 +101,37 @@ jobs:
                   t = re.sub(r"(id\s*\(?\"org\.jetbrains\.kotlin\.android\"\)?\s*version\s*\")1\.[0-9]+\.[0-9]+(\")", r"\g<1>2.2.20\g<2>", t)
                   p.write_text(t)
 
-          # 3. Patch AndroidManifest.xml with KYRO label & permissions
+          # 3. Patch AndroidManifest.xml with KYRO label, roundIcon, permissions, and TTS/STT queries
           mp = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           if mp.exists():
               mt = mp.read_text()
               mt = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"KYRO\"", mt)
+              if "android:roundIcon" not in mt:
+                  mt = mt.replace(
+                      "android:icon=\"@mipmap/ic_launcher\"",
+                      "android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher_round\"",
+                  )
               perms = """    <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService" />
+                  </intent>
+              </queries>
               <application"""
               if "android.permission.INTERNET" not in mt:
                   mt = mt.replace("    <application", perms, 1)
               mp.write_text(mt)
           '
+          # Replace default Flutter launcher icons with KYRO Losange Mascot icons
+          rm -rf android/app/src/main/res/mipmap-*
+          cp -r android_icons/res/* android/app/src/main/res/
           cp -r android_widgets/res/* android/app/src/main/res/
           flutter pub get
           flutter build apk --release

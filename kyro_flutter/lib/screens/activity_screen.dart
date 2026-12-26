@@ -22,27 +22,24 @@ class ActivityScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('New background task', style: TextStyle(fontSize: 16)),
+        title: const Text('Nouvelle tâche', style: TextStyle(fontSize: 16)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: payloadCtrl,
-              decoration: const InputDecoration(hintText: 'Instruction to execute'),
+              decoration: const InputDecoration(hintText: 'Instruction à exécuter'),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: whenCtrl,
-              decoration: const InputDecoration(hintText: 'Schedule (e.g. in 15m, 09:00)'),
+              decoration: const InputDecoration(hintText: 'Quand (ex: in 15m, 09:00)'),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Schedule'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Planifier')),
         ],
       ),
     );
@@ -72,48 +69,37 @@ class ActivityScreen extends StatelessWidget {
               const SizedBox(width: 8),
               _MetricTile(label: 'RAM', value: overview == null ? '—' : '$ram %'),
               const SizedBox(width: 8),
-              _MetricTile(label: 'Telegram Bot', value: overview == null ? '—' : (running ? 'Active' : 'Stopped')),
+              _MetricTile(label: 'Bot TG', value: overview == null ? '—' : (running ? 'Actif' : 'Arrêté')),
             ],
           ),
           const SizedBox(height: 12),
-
           Row(
             children: [
               Expanded(
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: divider),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                  style: OutlinedButton.styleFrom(side: BorderSide(color: divider)),
                   onPressed: () async {
                     await api.agentAction('start');
                     onRefresh();
                   },
-                  child: const Text('Start'),
+                  child: const Text('Démarrer'),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: divider),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                  style: OutlinedButton.styleFrom(side: BorderSide(color: divider)),
                   onPressed: () async {
                     await api.agentAction('restart');
                     onRefresh();
                   },
-                  child: const Text('Restart'),
+                  child: const Text('Redémarrer'),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: KyroTokens.amber,
-                    side: BorderSide(color: divider),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                  style: OutlinedButton.styleFrom(foregroundColor: KyroTokens.amber, side: BorderSide(color: divider)),
                   onPressed: () async {
                     await api.agentAction('stop');
                     onRefresh();
@@ -125,16 +111,13 @@ class ActivityScreen extends StatelessWidget {
           ),
           if (approvals.isNotEmpty) ...[
             const SizedBox(height: 22),
-            const Text(
-              'Pending approvals',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: KyroTokens.amber),
-            ),
+            const Text('Approbations en attente', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: KyroTokens.amber)),
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
                 color: cs.surface,
                 border: Border.all(color: KyroTokens.amber.withOpacity(0.5)),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 children: [
@@ -152,14 +135,14 @@ class ActivityScreen extends StatelessWidget {
                               await api.decideApproval((approvals[i]['id'] ?? '').toString(), 'allow');
                               onRefresh();
                             },
-                            child: const Text('Allow'),
+                            child: const Text('OK'),
                           ),
                           TextButton(
                             onPressed: () async {
                               await api.decideApproval((approvals[i]['id'] ?? '').toString(), 'deny');
                               onRefresh();
                             },
-                            child: const Text('Deny', style: TextStyle(color: KyroTokens.amber)),
+                            child: const Text('Non', style: TextStyle(color: KyroTokens.amber)),
                           ),
                         ],
                       ),
@@ -170,33 +153,28 @@ class ActivityScreen extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 22),
-
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Background tasks',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
+              const Text('Tâches planifiées', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               TextButton.icon(
                 onPressed: () => _showNewTaskDialog(context),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Add'),
+                label: const Text('Ajouter'),
               ),
             ],
           ),
           const SizedBox(height: 6),
-
           Container(
             decoration: BoxDecoration(
               color: cs.surface,
               border: Border.all(color: divider),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: tasks.isEmpty
                 ? const Padding(
                     padding: EdgeInsets.all(20),
-                    child: Text('No scheduled tasks.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5)),
+                    child: Text('Aucune tâche planifiée.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5)),
                   )
                 : Column(
                     children: [
@@ -204,7 +182,7 @@ class ActivityScreen extends StatelessWidget {
                         if (i > 0) const Divider(height: 1),
                         ListTile(
                           dense: true,
-                          title: Text((tasks[i]['name'] ?? 'Task').toString(), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                          title: Text((tasks[i]['name'] ?? 'Tâche').toString(), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                           subtitle: Text('${tasks[i]['schedule_expr']} · ${tasks[i]['status']}', style: const TextStyle(fontSize: 12)),
                           trailing: IconButton(
                             icon: const Icon(Icons.close_rounded, size: 18),
@@ -237,11 +215,11 @@ class _MetricTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
         decoration: BoxDecoration(
           color: cs.surface,
           border: Border.all(color: Theme.of(context).dividerColor),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,13 +227,13 @@ class _MetricTile extends StatelessWidget {
             Text(
               value,
               style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
             const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 11.5)),
+            Text(label, style: TextStyle(fontSize: 11.5, color: Theme.of(context).hintColor)),
           ],
         ),
       ),

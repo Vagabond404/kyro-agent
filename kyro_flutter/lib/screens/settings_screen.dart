@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import '../services/kyro_api.dart';
+import '../theme.dart';
 import '../widgets/losange_mascot.dart';
 
 class SettingsScreen extends StatefulWidget {
   final KyroConfig config;
+  final List<ModelInfo> models;
   final List<dynamic> pcs;
-  final ValueChanged<KyroConfig> onSave;
+  final Future<void> Function(KyroConfig next) onSave;
 
   const SettingsScreen({
     super.key,
     required this.config,
+    required this.models,
     required this.pcs,
     required this.onSave,
   });
@@ -21,24 +24,31 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   static const _swatches = <String, int>{
     'Cobalt': 0xFF2563EB,
-    'Slate': 0xFF475569,
-    'Teal': 0xFF0D9488,
     'Indigo': 0xFF4F46E5,
-    'Graphite': 0xFF374151,
+    'Teal': 0xFF0D9488,
+    'Slate': 0xFF475569,
+    'Violet': 0xFF7C3AED,
   };
 
   late final TextEditingController _urlCtrl;
   late final TextEditingController _tokCtrl;
+  late String _model;
+  late String _lang;
   late bool _tts;
   late bool _forwardTg;
   late int _mascotColor;
   late String _themeMode;
+  bool _testing = false;
+  String? _testStatus;
+  bool _testOk = false;
 
   @override
   void initState() {
     super.initState();
     _urlCtrl = TextEditingController(text: widget.config.serverUrl);
     _tokCtrl = TextEditingController(text: widget.config.token);
+    _model = widget.config.model;
+    _lang = widget.config.language;
     _tts = widget.config.ttsEnabled;
     _forwardTg = widget.config.forwardTelegram;
     _mascotColor = widget.config.mascotColorValue;
@@ -52,21 +62,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  void _save({bool toast = false}) {
-    final next = KyroConfig(
-      serverUrl: _urlCtrl.text.trim(),
-      token: _tokCtrl.text.trim(),
-      ttsEnabled: _tts,
-      forwardTelegram: _forwardTg,
-      mascotColorValue: _mascotColor,
-      themeMode: _themeMode,
-    );
-    widget.onSave(next);
-    if (toast) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Settings saved.')),
+  KyroConfig _current() => KyroConfig(
+        serverUrl: _urlCtrl.text.trim(),
+        token: _tokCtrl.text.trim(),
+        model: _model,
+        language: _lang,
+        ttsEnabled: _tts,
+        forwardTelegram: _forwardTg,
+        mascotColorValue: _mascotColor,
+        themeMode: _themeMode,
       );
-    }
+
+  Future<void> _save({bool test = false}) async {
+    final next = _current();
+    await widget.onSave(next);
+    if (!test) return;
+
+    setState(() {
+      _testing = true;
+      _testStatus = null;
+    });
+    final res = await KyroApi(next).getOverview();
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testOk = res['ok'] == true;
+      _testStatus = _testOk
+          ? 'Connecté à ${res['hostname'] ?? 'atlas'} (agy ${res['agy']?['version'] ?? '?'})'
+          : (res['error'] ?? 'Échec de connexion').toString();
+    });
   }
 
   @override
@@ -77,14 +101,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('Server connection', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const Text('Connexion serveur', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 10),
         TextField(
           controller: _urlCtrl,
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(
-            labelText: 'Server URL (Tailscale / LAN)',
-            hintText: 'http://100.x.y.z:8766',
+            labelText: 'URL Serveur (Tailscale)',
+            hintText: 'https://atlas.tail25b758.ts.net:8766',
           ),
         ),
         const SizedBox(height: 12),
@@ -92,30 +116,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: _tokCtrl,
           obscureText: true,
           decoration: const InputDecoration(
-            labelText: 'Bearer Token (kyro_server_api.py)',
+            labelText: 'Token Bearer (.kyro_server.json)',
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         SizedBox(
-          height: 44,
-          child: FilledButton(
+          height: 46,
+          child: FilledButton.icon(
             style: FilledButton.styleFrom(
               backgroundColor: Color(_mascotColor),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: () => _save(toast: true),
-            child: const Text('Save & test'),
+            onPressed: _testing ? null : () => _save(test: true),
+            icon: _testing
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.check_circle_outline_rounded, size: 18),
+            label: Text(_testing ? 'Test en cours...' : 'Enregistrer et tester'),
           ),
         ),
+        if (_testStatus != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _testStatus!,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: _testOk ? KyroTokens.emerald : KyroTokens.amber,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
         const SizedBox(height: 22),
 
-        const Text('Appearance', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const Text('Apparence & mascotte', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         SegmentedButton<String>(
           segments: const [
-            ButtonSegment(value: 'dark', label: Text('Dark')),
-            ButtonSegment(value: 'light', label: Text('Light')),
-            ButtonSegment(value: 'system', label: Text('System')),
+            ButtonSegment(value: 'dark', label: Text('Sombre')),
+            ButtonSegment(value: 'light', label: Text('Clair')),
+            ButtonSegment(value: 'system', label: Text('Auto')),
           ],
           selected: {_themeMode},
           onSelectionChanged: (sel) {
@@ -124,43 +162,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
           },
         ),
         const SizedBox(height: 12),
-
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: cs.surface,
             border: Border.all(color: divider),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Row(
             children: [
-              LosangeMascot(
-                state: MascotState.idle,
-                size: 56,
-                primaryColor: Color(_mascotColor),
-              ),
+              LosangeMascot(state: MascotState.idle, size: 60, primaryColor: Color(_mascotColor)),
               const SizedBox(width: 14),
               Expanded(
                 child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _swatches.entries.map((entry) {
-                    final selected = entry.value == _mascotColor;
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: _swatches.entries.map((e) {
+                    final sel = e.value == _mascotColor;
                     return GestureDetector(
                       onTap: () {
-                        setState(() => _mascotColor = entry.value);
+                        setState(() => _mascotColor = e.value);
                         _save();
                       },
                       child: Container(
-                        width: 30,
-                        height: 30,
+                        width: 32,
+                        height: 32,
                         decoration: BoxDecoration(
-                          color: Color(entry.value),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: selected ? cs.onSurface : Colors.transparent,
-                            width: 2,
-                          ),
+                          color: Color(e.value),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: sel ? cs.onSurface : Colors.transparent, width: 2.2),
                         ),
                       ),
                     );
@@ -172,18 +202,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 22),
 
-        const Text('Preferences', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const Text('Voix & préférences', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
             color: cs.surface,
             border: Border.all(color: divider),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Column(
             children: [
+              ListTile(
+                title: const Text('Langue vocale', style: TextStyle(fontSize: 14)),
+                trailing: DropdownButton<String>(
+                  value: _lang,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 'fr_FR', child: Text('Français')),
+                    DropdownMenuItem(value: 'en_US', child: Text('English')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _lang = v);
+                      _save();
+                    }
+                  },
+                ),
+              ),
+              const Divider(height: 1),
               SwitchListTile(
-                title: const Text('Read replies aloud', style: TextStyle(fontSize: 14)),
+                title: const Text('Lire les réponses à voix haute', style: TextStyle(fontSize: 14)),
                 value: _tts,
                 onChanged: (v) {
                   setState(() => _tts = v);
@@ -192,7 +240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const Divider(height: 1),
               SwitchListTile(
-                title: const Text('Forward replies to Telegram', style: TextStyle(fontSize: 14)),
+                title: const Text('Transférer aussi sur Telegram', style: TextStyle(fontSize: 14)),
                 value: _forwardTg,
                 onChanged: (v) {
                   setState(() => _forwardTg = v);
@@ -204,18 +252,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 22),
 
-        const Text('Paired PCs', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const Text('PC appairés', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
             color: cs.surface,
             border: Border.all(color: divider),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: widget.pcs.isEmpty
               ? const Padding(
                   padding: EdgeInsets.all(18),
-                  child: Text('No paired PCs.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
+                  child: Text('Aucun PC appairé.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
                 )
               : Column(
                   children: [
@@ -231,6 +279,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
         ),
+        const SizedBox(height: 24),
       ],
     );
   }

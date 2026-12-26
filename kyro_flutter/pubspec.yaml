@@ -1,7 +1,7 @@
 name: kyro_mobile
-description: Native Android companion for KYRO — matte Light/Dark UI, multi-size widgets, and real-time approvals.
+description: Native Android companion for KYRO — modern Gemini/ChatGPT-inspired UI, live voice call, images & files, and real-time approvals.
 publish_to: "none"
-version: 1.0.1+2
+version: 1.1.0+3
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -13,6 +13,8 @@ dependencies:
   shared_preferences: ^2.3.2
   speech_to_text: ^7.0.0
   flutter_tts: ^4.0.2
+  image_picker: ^1.1.2
+  file_picker: ^8.1.4
   home_widget: ^0.7.0
 
 dev_dependencies:
@@ -22,3 +24,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/kyro_icon.png

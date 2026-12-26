@@ -4,10 +4,10 @@ import '../theme.dart';
 
 enum MascotState { idle, listening, thinking, speaking, working, approval }
 
-/// Mascotte Losange minimaliste :
-/// - Reste toujours droite (aucune rotation)
-/// - 3 couleurs fixes max (Bleu KYRO, Bleu clair, Ambre)
-/// - Aucune bouche : deux yeux pilules calmes au repos et pendant l'action
+/// Mascotte Losange KYRO :
+/// - Toujours droite (sans rotation)
+/// - Dégradé bleu subtil + halo lumineux doux quand active
+/// - Deux yeux pilules calmes qui clignent naturellement
 class LosangeMascot extends StatefulWidget {
   final MascotState state;
   final double size;
@@ -45,8 +45,8 @@ class _LosangeMascotState extends State<LosangeMascot>
     super.dispose();
   }
 
-  Color get _color => switch (widget.state) {
-        MascotState.listening => KyroTokens.blueLight,
+  Color get _baseColor => switch (widget.state) {
+        MascotState.listening => KyroTokens.sky,
         MascotState.approval => KyroTokens.amber,
         _ => widget.primaryColor,
       };
@@ -64,7 +64,7 @@ class _LosangeMascotState extends State<LosangeMascot>
           builder: (_, __) => CustomPaint(
             painter: _LosangePainter(
               state: widget.state,
-              color: _color,
+              color: _baseColor,
               t: _ctrl.value,
             ),
           ),
@@ -89,64 +89,76 @@ class _LosangePainter extends CustomPainter {
         ? math.sin(phase) * (size.height * 0.025)
         : 0.0;
     final center = Offset(c.dx, c.dy + bob);
-    final side = size.shortestSide * 0.56;
+    final side = size.shortestSide * 0.54;
     final radius = Radius.circular(side * 0.28);
 
-    // Subtle concentric pulse ring only when active
+    // Ambient soft glow
+    final glowRadius = size.shortestSide * (state == MascotState.listening || state == MascotState.speaking ? 0.50 : 0.42);
+    canvas.drawCircle(
+      center,
+      glowRadius,
+      Paint()
+        ..color = color.withOpacity(state == MascotState.idle ? 0.14 : 0.24)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.shortestSide * 0.12),
+    );
+
+    // Concentric pulse ring when active
     if (state == MascotState.listening ||
+        state == MascotState.speaking ||
         state == MascotState.working ||
         state == MascotState.approval) {
-      final p = t;
-      final ringSide = side * (1.0 + p * 0.34);
+      final ringSide = side * (1.0 + t * 0.40);
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(math.pi / 4);
-      final ringPaint = Paint()
-        ..color = color.withOpacity((1.0 - p) * 0.45)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset.zero, width: ringSide, height: ringSide),
           radius,
         ),
-        ringPaint,
+        Paint()
+          ..color = color.withOpacity((1.0 - t) * 0.48)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
       );
       canvas.restore();
     }
 
-    // Upright rounded diamond body (no spinning)
+    // Upright rounded diamond body with gradient
+    final lightColor = Color.lerp(color, Colors.white, 0.28) ?? color;
+    final bodyScale = state == MascotState.listening
+        ? 1.0 + math.sin(phase * 2.5) * 0.045
+        : state == MascotState.speaking
+            ? 1.0 + math.sin(phase * 4.0) * 0.03
+            : 1.0;
+    final s = side * bodyScale;
+    final bodyRect = Rect.fromCenter(center: Offset.zero, width: s, height: s);
+
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(math.pi / 4);
-    final bodyScale =
-        state == MascotState.listening ? 1.0 + math.sin(phase * 2) * 0.035 : 1.0;
-    final s = side * bodyScale;
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset.zero, width: s, height: s),
-        radius,
-      ),
-      Paint()..color = color,
+      RRect.fromRectAndRadius(bodyRect, radius),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [lightColor, color],
+        ).createShader(bodyRect),
     );
     canvas.restore();
 
-    // Inner glyph — strictly minimalist, no mouth
+    // Inner facial glyph
     final white = Paint()..color = Colors.white;
     switch (state) {
       case MascotState.speaking:
         final w = size.width * 0.055;
-        final gap = size.width * 0.11;
+        final gap = size.width * 0.105;
         for (var i = -1; i <= 1; i++) {
-          final h = size.height *
-              (0.11 + (math.sin(phase * 4 + i * 1.1) + 1) * 0.065);
+          final h = size.height * (0.10 + (math.sin(phase * 4.5 + i * 1.15) + 1) * 0.075);
           canvas.drawRRect(
             RRect.fromRectAndRadius(
-              Rect.fromCenter(
-                center: Offset(center.dx + i * gap, center.dy),
-                width: w,
-                height: h,
-              ),
+              Rect.fromCenter(center: Offset(center.dx + i * gap, center.dy), width: w, height: h),
               Radius.circular(w / 2),
             ),
             white,
@@ -154,58 +166,37 @@ class _LosangePainter extends CustomPainter {
         }
         break;
       case MascotState.thinking:
-        final r = size.width * 0.04;
-        final gap = size.width * 0.11;
+        final r = size.width * 0.038;
+        final gap = size.width * 0.105;
         for (var i = -1; i <= 1; i++) {
           final dy = math.sin(phase * 3 + i * 0.9) * (size.height * 0.025);
-          canvas.drawCircle(
-            Offset(center.dx + i * gap, center.dy + dy),
-            r,
-            white,
-          );
+          canvas.drawCircle(Offset(center.dx + i * gap, center.dy + dy), r, white);
         }
         break;
       case MascotState.approval:
-        final w = size.width * 0.07;
+        final w = size.width * 0.068;
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset(center.dx, center.dy - size.height * 0.055),
-              width: w,
-              height: size.height * 0.15,
-            ),
+            Rect.fromCenter(center: Offset(center.dx, center.dy - size.height * 0.052), width: w, height: size.height * 0.14),
             Radius.circular(w / 2),
           ),
           white,
         );
-        canvas.drawCircle(
-          Offset(center.dx, center.dy + size.height * 0.095),
-          w * 0.56,
-          white,
-        );
+        canvas.drawCircle(Offset(center.dx, center.dy + size.height * 0.088), w * 0.56, white);
         break;
       case MascotState.listening:
       case MascotState.working:
       case MascotState.idle:
-        // Calm two pill eyes (subtle blink on idle/working, slightly taller on listening)
-        final isBlink =
-            (state == MascotState.idle || state == MascotState.working) &&
-                t > 0.92;
+        final isBlink = (state == MascotState.idle || state == MascotState.working) && t > 0.93;
         final eyeW = size.width * 0.072;
         final eyeH = isBlink
-            ? eyeW * 0.38
-            : (state == MascotState.listening
-                ? size.height * 0.19
-                : size.height * 0.155);
-        final eyeOffset = size.width * 0.095;
+            ? eyeW * 0.36
+            : (state == MascotState.listening ? size.height * 0.19 : size.height * 0.155);
+        final eyeOffset = size.width * 0.092;
         for (final dir in const [-1.0, 1.0]) {
           canvas.drawRRect(
             RRect.fromRectAndRadius(
-              Rect.fromCenter(
-                center: Offset(center.dx + dir * eyeOffset, center.dy),
-                width: eyeW,
-                height: eyeH,
-              ),
+              Rect.fromCenter(center: Offset(center.dx + dir * eyeOffset, center.dy), width: eyeW, height: eyeH),
               Radius.circular(eyeW / 2),
             ),
             white,

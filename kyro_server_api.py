@@ -83,11 +83,18 @@ def root_redirect():
     return RedirectResponse(url="/app/")
 
 
+class MobileAttachment(BaseModel):
+    name: str
+    mime_type: str = "application/octet-stream"
+    data_b64: str
+
+
 class MobileChatPayload(BaseModel):
-    message: str
+    message: str = ""
     model: Optional[str] = None
     send_telegram: bool = False
     timeout: int = 120
+    attachments: List[MobileAttachment] = []
 
 
 class MobileTaskPayload(BaseModel):
@@ -161,20 +168,74 @@ def mobile_delete_task(task_id: int):
     return {"ok": True, "deleted": task_id}
 
 
+@app.get("/api/mobile/models", dependencies=[Depends(_verify_token)])
+def mobile_models():
+    return {
+        "ok": True,
+        "models": [
+            {"id": "gemini-helium-high", "label": "Gemini Helium", "subtitle": "Rapide & efficace"},
+            {"id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen", "subtitle": "Équilibré"},
+            {"id": "gemini-4-neon-medium", "label": "Gemini 4 Neon", "subtitle": "Raisonnement rapide"},
+            {"id": "gemini-4-carbon-medium", "label": "Gemini 4 Carbon", "subtitle": "Flagship profond"},
+            {"id": "gemini-pro-orchestrator", "label": "Orchestrator", "subtitle": "Planificateur + exécuteur"},
+            {"id": "claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5", "subtitle": "Code & analyse"},
+        ],
+    }
+
+
 @app.post("/api/mobile/chat", dependencies=[Depends(_verify_token)])
 def mobile_chat(body: MobileChatPayload):
+    import base64
+    import re
     import subprocess
+    import uuid
     from config import find_agy_binary, WORKSPACE_DIR
 
     prompt = (body.message or "").strip()
-    if not prompt:
+    saved_files: List[Dict[str, str]] = []
+
+    if body.attachments:
+        upload_dir = BASE_DIR / "tmp" / "mobile_uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        for att in body.attachments[:8]:
+            try:
+                raw_name = Path(att.name or "file").name
+                safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name)[:80] or "file"
+                dest = upload_dir / f"{uuid.uuid4().hex[:8]}_{safe_name}"
+                raw_b64 = att.data_b64 or ""
+                if "," in raw_b64 and raw_b64.strip().startswith("data:"):
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                data = base64.b64decode(raw_b64)
+                if len(data) > 25 * 1024 * 1024:
+                    continue
+                dest.write_bytes(data)
+                saved_files.append({
+                    "name": safe_name,
+                    "mime_type": att.mime_type or "application/octet-stream",
+                    "path": str(dest),
+                })
+            except Exception:
+                continue
+
+    if not prompt and not saved_files:
         raise HTTPException(status_code=400, detail="Empty message.")
+
+    if saved_files:
+        lines = ["[ATTACHED FILES FROM KYRO MOBILE]"]
+        for sf in saved_files:
+            kind = "IMAGE" if sf["mime_type"].startswith("image/") else "FILE"
+            lines.append(f"- {kind}: {sf['name']} ({sf['mime_type']}) -> `{sf['path']}`")
+        lines.append("Please read/inspect these attached file(s) using read_file before answering.")
+        user_msg = prompt if prompt else "Analyze these attached file(s) and summarize or respond clearly."
+        full_prompt = "\n".join(lines) + "\n\nUser message:\n" + user_msg
+    else:
+        full_prompt = prompt
 
     bin_path = find_agy_binary()
     if not bin_path:
         return {"ok": False, "error": "Antigravity CLI (agy) introuvable sur le serveur."}
 
-    cmd = [bin_path, "-p", prompt]
+    cmd = [bin_path, "-p", full_prompt]
     if body.model:
         cmd.extend(["--model", body.model])
 
@@ -204,7 +265,13 @@ def mobile_chat(body: MobileChatPayload):
         tg_res = send_telegram_webhook_message(message=reply[:3800], title="KYRO Mobile")
         sent_tg = bool(tg_res.get("ok"))
 
-    return {"ok": res.returncode == 0, "reply": reply, "returncode": res.returncode, "sent_telegram": sent_tg}
+    return {
+        "ok": res.returncode == 0,
+        "reply": reply,
+        "returncode": res.returncode,
+        "sent_telegram": sent_tg,
+        "attachments": [{"name": sf["name"], "mime_type": sf["mime_type"]} for sf in saved_files],
+    }
 
 
 # --- Real-Time Approval Queue (for UIA / PC sensitive actions) ---
