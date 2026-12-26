@@ -1,0 +1,64 @@
+<Window x:Class="KyroDesktop.MascotWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="104" Height="104"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Cursor="Hand"
+        MouseLeftButtonDown="OnMouseDown"
+        MouseMove="OnMouseMove"
+        MouseLeftButtonUp="OnMouseUp"
+        MouseEnter="OnMouseEnter"
+        MouseLeave="OnMouseLeave">
+    <Window.ContextMenu>
+        <ContextMenu Background="#12151E"
+                     Foreground="#F3F4F6"
+                     BorderBrush="#252B3B"
+                     BorderThickness="1"
+                     Padding="4">
+            <MenuItem Header="Open" Click="OnMenuOpen"/>
+            <MenuItem Header="Voice Call" Click="OnMenuVoice"/>
+            <MenuItem Header="Settings..." Click="OnMenuSettings"/>
+            <Separator Background="#252B3B"/>
+            <MenuItem Header="Quit" Click="OnMenuQuit"/>
+        </ContextMenu>
+    </Window.ContextMenu>
+
+    <Grid Width="104" Height="104">
+        <!-- Soft ambient glow -->
+        <Ellipse x:Name="GlowEllipse" Width="84" Height="84" Opacity="0.48">
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop x:Name="GlowCenter" Color="#772563EB" Offset="0"/>
+                    <GradientStop Color="#002563EB" Offset="1"/>
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
+
+        <!-- Exact KYRO Losange Mascot (45-deg rotated rounded square, upright pill eyes, zero mouth) -->
+        <Grid x:Name="MascotBody" Width="64" Height="64" RenderTransformOrigin="0.5,0.5">
+            <Border x:Name="LosangeShape"
+                    Width="44" Height="44"
+                    CornerRadius="13"
+                    Background="#2563EB"
+                    RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform>
+                    <RotateTransform Angle="45"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.5" Color="#000000"/>
+                </Border.Effect>
+            </Border>
+
+            <!-- Two calm white pill eyes (upright) -->
+            <StackPanel x:Name="EyesPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border x:Name="LeftEye" Width="5.5" Height="13.5" CornerRadius="2.75" Background="#FFFFFF" Margin="0,0,7,0"/>
+                <Border x:Name="RightEye" Width="5.5" Height="13.5" CornerRadius="2.75" Background="#FFFFFF"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

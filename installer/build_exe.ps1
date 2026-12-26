@@ -1,34 +1,19 @@
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $Root
 
-Write-Host "1. Building fast --onedir Kyro_Control bundle with PyInstaller..." -ForegroundColor Cyan
+Write-Host "1. Building 100% native C#/.NET 8 KYRO.exe (WPF DirectX)..." -ForegroundColor Cyan
 
-python -m PyInstaller `
-    --noconfirm `
-    --onedir `
-    --windowed `
-    --name "Kyro_Control" `
-    --icon "pc_manager\ui\kyro.ico" `
-    --exclude-module "numpy" `
-    --exclude-module "scipy" `
-    --exclude-module "pandas" `
-    --exclude-module "matplotlib" `
-    --exclude-module "torch" `
-    --exclude-module "fastembed" `
-    --exclude-module "onnxruntime" `
-    --add-data "pc_manager\ui;pc_manager\ui" `
-    --hidden-import "uvicorn.logging" `
-    --hidden-import "uvicorn.loops" `
-    --hidden-import "uvicorn.loops.auto" `
-    --hidden-import "uvicorn.protocols" `
-    --hidden-import "uvicorn.protocols.http" `
-    --hidden-import "uvicorn.protocols.http.auto" `
-    --hidden-import "uvicorn.lifespan" `
-    --hidden-import "uvicorn.lifespan.on" `
-    "Antigravity_PC_Manager.pyw"
+$OutDir = Join-Path $Root "dist\KYRO"
+if (Test-Path $OutDir) { Remove-Item -Recurse -Force $OutDir }
+
+dotnet publish (Join-Path $Root "kyro_desktop\KyroDesktop.csproj") `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -o $OutDir
 
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "[ERR] PyInstaller build failed." -ForegroundColor Red
+    Write-Host "[ERR] dotnet publish failed." -ForegroundColor Red
     exit 1
 }
 
@@ -45,4 +30,4 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "[OK] Built Windows Installer: $Root\dist\KYRO_Setup_v1.0.1.exe" -ForegroundColor Green
+Write-Host "[OK] Built native Windows Installer: $Root\dist\KYRO_Setup_v1.0.1.exe" -ForegroundColor Green

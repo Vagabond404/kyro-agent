@@ -31,22 +31,67 @@ jobs:
       - name: Generate Android project & build Release APK
         working-directory: kyro_flutter
         run: |
-          flutter create --platforms=android .
+          flutter create --org com.kyro --project-name kyro_mobile --platforms=android .
+          keytool -genkeypair -v -keystore android/app/kyro-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias kyro -storepass kyro2026 -keypass kyro2026 -dname "CN=KYRO, OU=Mobile, O=KYRO, L=Paris, S=IDF, C=FR"
           python3 -c '
           import pathlib, re
+
+          # 1. Patch build.gradle(.kts) with compileSdk 36, minSdk 21, targetSdk 35, and release signing
           for name in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
               p = pathlib.Path(name)
               if p.exists():
                   t = p.read_text()
                   t = re.sub(r"compileSdk\s*=?\s*flutter\.compileSdkVersion", "compileSdk = 36", t)
                   t = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", t)
+                  t = re.sub(r"minSdk\s*=?\s*flutter\.minSdkVersion", "minSdk = 21", t)
+                  t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", t)
+                  t = re.sub(r"targetSdk\s*=?\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
+                  t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
+                  if name.endswith(".kts"):
+                      signing_block = """    signingConfigs {
+                  create("release") {
+                      storeFile = file("kyro-release.jks")
+                      storePassword = "kyro2026"
+                      keyAlias = "kyro"
+                      keyPassword = "kyro2026"
+                  }
+              }
+              buildTypes {"""
+                      t = t.replace("    buildTypes {", signing_block, 1)
+                      t = t.replace("signingConfig = signingConfigs.getByName(\"debug\")", "signingConfig = signingConfigs.getByName(\"release\")")
+                  else:
+                      signing_block = """    signingConfigs {
+                  release {
+                      storeFile file("kyro-release.jks")
+                      storePassword "kyro2026"
+                      keyAlias "kyro"
+                      keyPassword "kyro2026"
+                  }
+              }
+              buildTypes {"""
+                      t = t.replace("    buildTypes {", signing_block, 1)
+                      t = t.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
                   p.write_text(t)
+
+          # 2. Patch Kotlin version if < 2.2.0
           for name in ["android/settings.gradle", "android/settings.gradle.kts"]:
               p = pathlib.Path(name)
               if p.exists():
                   t = p.read_text()
                   t = re.sub(r"(id\s*\(?\"org\.jetbrains\.kotlin\.android\"\)?\s*version\s*\")1\.[0-9]+\.[0-9]+(\")", r"\g<1>2.2.20\g<2>", t)
                   p.write_text(t)
+
+          # 3. Patch AndroidManifest.xml with KYRO label & permissions
+          mp = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          if mp.exists():
+              mt = mp.read_text()
+              mt = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"KYRO\"", mt)
+              perms = """    <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <application"""
+              if "android.permission.INTERNET" not in mt:
+                  mt = mt.replace("    <application", perms, 1)
+              mp.write_text(mt)
           '
           cp -r android_widgets/res/* android/app/src/main/res/
           flutter pub get
