@@ -324,7 +324,7 @@ public partial class MainWindow : Window
 
         if (ok && (speakBack || _conf.VoiceReply))
         {
-            var mp3 = await KyroAgentService.PreviewVoiceAsync(_conf, _conf.VoiceId);
+            var mp3 = await KyroAgentService.SynthesizeTextAsync(_conf, reply, _conf.VoiceId);
             if (!string.IsNullOrEmpty(mp3))
                 _ = VoiceService.PlayMp3Base64Async(mp3);
             else

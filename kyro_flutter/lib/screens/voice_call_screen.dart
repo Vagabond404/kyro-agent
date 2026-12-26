@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -25,6 +28,10 @@ class VoiceCallScreen extends StatefulWidget {
 class _VoiceCallScreenState extends State<VoiceCallScreen> {
   final _speech = SpeechToText();
   final _tts = FlutterTts();
+  final _player = AudioPlayer();
+  File? _tempAudio;
+  late String _selectedVoice;
+  List<Map<String, String>> _voices = const [];
 
   MascotState _state = MascotState.idle;
   bool _muted = false;
@@ -40,11 +47,19 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedVoice = widget.api.config.voiceId;
+    _player.onPlayerComplete.listen((_) {
+      if (!_closed && mounted && !_muted && _state == MascotState.speaking) {
+        _startListening();
+      }
+    });
     _boot();
   }
 
   Future<void> _boot() async {
     _callId = await widget.api.startVoiceCall(model: widget.model);
+    _voices = await widget.api.fetchVoices();
+    if (mounted) setState(() {});
     try {
       await _tts.setLanguage(widget.api.config.ttsLocale);
       await _tts.setSpeechRate(0.5);
@@ -156,7 +171,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       _liveTranscript = text;
     });
 
-    final res = await widget.api.sendVoiceTurn(
+    final res = await KyroApi(widget.api.config.copyWith(voiceId: _selectedVoice)).sendVoiceTurn(
       callId: _callId,
       text: text,
       model: widget.model,
@@ -180,13 +195,91 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     });
     widget.onTurnComplete?.call(text, reply);
 
-    try {
-      final spoken = reply.length > 600 ? '${reply.substring(0, 600)}...' : reply;
-      await _tts.speak(spoken);
-    } catch (_) {
-      if (mounted && !_muted) {
-        _startListening();
+    final audioB64 = (res['audio_b64'] ?? '').toString().trim();
+    if (audioB64.isNotEmpty) {
+      await _playServerMp3(audioB64);
+    } else {
+      try {
+        final spoken = reply.length > 600 ? '${reply.substring(0, 600)}...' : reply;
+        await _tts.speak(spoken);
+      } catch (_) {
+        if (mounted && !_muted) _startListening();
       }
+    }
+  }
+
+  Future<void> _playServerMp3(String b64) async {
+    try {
+      await _tts.stop();
+      await _player.stop();
+      if (_tempAudio != null && await _tempAudio!.exists()) {
+        try {
+          await _tempAudio!.delete();
+        } catch (_) {}
+      }
+      final bytes = base64Decode(b64);
+      final file = File('${Directory.systemTemp.path}/kyro_live_${DateTime.now().millisecondsSinceEpoch}.mp3');
+      await file.writeAsBytes(bytes, flush: true);
+      _tempAudio = file;
+      if (!_closed && mounted) {
+        setState(() {
+          _state = MascotState.speaking;
+          _statusText = 'KYRO parle...';
+        });
+      }
+      await _player.play(DeviceFileSource(file.path));
+    } catch (_) {
+      if (mounted && !_muted) _startListening();
+    }
+  }
+
+  Future<void> _stopAllAudio() async {
+    try {
+      await _player.stop();
+    } catch (_) {}
+    try {
+      await _tts.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _pickVoice() async {
+    if (_voices.isEmpty) {
+      _voices = await widget.api.fetchVoices();
+    }
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text('Choisir une voix neurale', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
+          for (final v in _voices)
+            ListTile(
+              leading: Icon(
+                v['id'] == _selectedVoice ? Icons.check_circle_rounded : Icons.record_voice_over_rounded,
+                color: v['id'] == _selectedVoice ? Color(widget.api.config.mascotColorValue) : null,
+              ),
+              title: Text(v['label'] ?? v['id'] ?? ''),
+              subtitle: Text(v['desc'] ?? ''),
+              trailing: IconButton(
+                icon: const Icon(Icons.play_arrow_rounded),
+                onPressed: () async {
+                  final b64 = await widget.api.previewVoice(v['id'] ?? '');
+                  if (b64.isNotEmpty) await _playServerMp3(b64);
+                },
+              ),
+              onTap: () => Navigator.pop(ctx, v['id']),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && picked.isNotEmpty) {
+      setState(() => _selectedVoice = picked);
+      await widget.api.config.copyWith(voiceId: picked).save();
     }
   }
 
@@ -195,7 +288,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     if (_muted) {
       try {
         await _speech.stop();
-        await _tts.stop();
+        await _stopAllAudio();
       } catch (_) {}
       setState(() {
         _state = MascotState.idle;
@@ -208,7 +301,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   Future<void> _interrupt() async {
     try {
-      await _tts.stop();
+      await _stopAllAudio();
       await _speech.stop();
     } catch (_) {}
     if (!_muted) {
@@ -221,7 +314,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _ending = true;
     try {
       await _speech.stop();
-      await _tts.stop();
+      await _stopAllAudio();
     } catch (_) {}
     if (mounted) {
       setState(() {
@@ -246,6 +339,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _closed = true;
     try {
       _speech.stop();
+      _player.dispose();
       _tts.stop();
     } catch (_) {}
     if (_callId != null && _callId!.isNotEmpty) {
@@ -303,6 +397,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                     ),
                   ),
                   const Spacer(),
+                  IconButton(
+                    icon: Icon(Icons.record_voice_over_rounded, color: textColor),
+                    tooltip: 'Choisir la voix',
+                    onPressed: _pickVoice,
+                  ),
                   IconButton(
                     icon: Icon(Icons.close_rounded, color: muted),
                     onPressed: () => Navigator.pop(context),

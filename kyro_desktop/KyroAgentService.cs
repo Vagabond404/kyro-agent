@@ -331,13 +331,19 @@ public static class KyroAgentService
 
     public static async Task<string> PreviewVoiceAsync(KyroConfig conf, string voiceId)
     {
+        return await SynthesizeTextAsync(conf, $"Salut ! Je suis {conf.AgentName}, prêt quand tu veux.", voiceId);
+    }
+
+    public static async Task<string> SynthesizeTextAsync(KyroConfig conf, string text, string? voiceId = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
         try
         {
             using var req = BuildReq(HttpMethod.Post, $"{ResolveUrl(conf)}/api/voice/preview", conf, new
             {
-                voice = voiceId,
+                voice = string.IsNullOrWhiteSpace(voiceId) ? conf.VoiceId : voiceId,
                 rate = conf.VoiceRate,
-                text = $"Salut ! Je suis {conf.AgentName}, prêt quand tu veux."
+                text = text.Length > 700 ? text[..700] : text
             });
             using var resp = await Http.SendAsync(req);
             if (!resp.IsSuccessStatusCode) return "";

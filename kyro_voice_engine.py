@@ -76,6 +76,20 @@ VOICE_CATALOG: List[Dict[str, str]] = [
         "desc": "Crisp multilingual",
     },
     {
+        "id": "en-US-BrianMultilingualNeural",
+        "label": "Brian (EN/FR)",
+        "lang": "en-US",
+        "gender": "M",
+        "desc": "Natural conversational",
+    },
+    {
+        "id": "en-US-EmmaMultilingualNeural",
+        "label": "Emma (EN/FR)",
+        "lang": "en-US",
+        "gender": "F",
+        "desc": "Expressive & smooth",
+    },
+    {
         "id": "en-GB-RyanNeural",
         "label": "Ryan (EN-GB)",
         "lang": "en-GB",

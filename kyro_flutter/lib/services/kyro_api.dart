@@ -450,7 +450,7 @@ class KyroApi {
               'model': model,
               'voice': config.voiceId,
               'language': config.language,
-              'return_audio': false,
+              'return_audio': true,
               'source': 'android_mobile',
             }),
           )
@@ -458,6 +458,54 @@ class KyroApi {
       return _decode(res);
     } catch (e) {
       return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  Future<List<Map<String, String>>> fetchVoices() async {
+    try {
+      final res = await http
+          .get(_uri('/api/voice/voices'), headers: _headers)
+          .timeout(const Duration(seconds: 10));
+      final data = _decode(res);
+      final raw = data['voices'];
+      if (raw is List) {
+        return raw
+            .whereType<Map>()
+            .map((m) => {
+                  'id': (m['id'] ?? '').toString(),
+                  'label': (m['label'] ?? m['id'] ?? '').toString(),
+                  'desc': (m['desc'] ?? '').toString(),
+                })
+            .where((m) => m['id']!.isNotEmpty)
+            .toList();
+      }
+    } catch (_) {}
+    return const [
+      {'id': 'fr-FR-RemyMultilingualNeural', 'label': 'Rémy (FR/EN)', 'desc': 'Multilingue très naturel'},
+      {'id': 'fr-FR-VivienneMultilingualNeural', 'label': 'Vivienne (FR/EN)', 'desc': 'Multilingue expressive'},
+      {'id': 'fr-FR-HenriNeural', 'label': 'Henri (FR)', 'desc': 'Naturel, clair et posé'},
+      {'id': 'fr-FR-DeniseNeural', 'label': 'Denise (FR)', 'desc': 'Chaleureuse et fluide'},
+      {'id': 'fr-FR-EloiseNeural', 'label': 'Éloïse (FR)', 'desc': 'Jeune et dynamique'},
+      {'id': 'en-US-AndrewMultilingualNeural', 'label': 'Andrew (EN/FR)', 'desc': 'Warm multilingual'},
+      {'id': 'en-US-AvaMultilingualNeural', 'label': 'Ava (EN/FR)', 'desc': 'Crisp multilingual'},
+      {'id': 'en-US-BrianMultilingualNeural', 'label': 'Brian (EN/FR)', 'desc': 'Natural conversational'},
+      {'id': 'en-US-EmmaMultilingualNeural', 'label': 'Emma (EN/FR)', 'desc': 'Expressive & smooth'},
+    ];
+  }
+
+  Future<String> previewVoice(String voiceId, {String text = 'Salut ! Je suis prêt, tu peux me parler.'}) async {
+    try {
+      final res = await http
+          .post(
+            _uri('/api/voice/preview'),
+            headers: _headers,
+            body: jsonEncode({'voice': voiceId, 'text': text}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = _decode(res);
+      return data['ok'] == true ? (data['audio_b64'] ?? '').toString() : '';
+    } catch (_) {
+      return '';
     }
   }
 
