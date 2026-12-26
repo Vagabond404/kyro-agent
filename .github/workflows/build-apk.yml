@@ -144,6 +144,17 @@ jobs:
               <application"""
               if "android.permission.INTERNET" not in mt:
                   mt = mt.replace("    <application", perms, 1)
+              assist_filter = """            <intent-filter>
+                  <action android:name="android.intent.action.ASSIST" />
+                  <category android:name="android.intent.category.DEFAULT" />
+              </intent-filter>
+              <intent-filter>
+                  <action android:name="android.intent.action.VOICE_COMMAND" />
+                  <category android:name="android.intent.category.DEFAULT" />
+              </intent-filter>
+          </activity>"""
+              if "android.intent.action.ASSIST" not in mt and "</activity>" in mt:
+                  mt = mt.replace("</activity>", assist_filter, 1)
               mp.write_text(mt)
           '
           # Replace default Flutter launcher icons with KYRO Losange Mascot icons

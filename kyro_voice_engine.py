@@ -372,11 +372,11 @@ def _get_or_create_warm_session(session_key: str = "voice_live"):
         return sess
 
 
-async def prewarm_voice_session(model: str = "gemini-helium-medium") -> bool:
+async def prewarm_voice_session(model: str = "gemini-helium-low") -> bool:
     """Start or verify a warm persistent agy process so live voice turns skip cold boot."""
     try:
         warm = _get_or_create_warm_session("voice_live")
-        settings = {"model": model or "gemini-helium-medium", "auto_approve": True}
+        settings = {"model": model or "gemini-helium-low", "effort": "none", "auto_approve": True}
         return await warm.ensure_warm_process(settings)
     except Exception:
         return False
@@ -386,7 +386,11 @@ async def run_agy_turn_warm(prompt: str, model: str, timeout_sec: int = 90) -> t
     """Execute a voice turn on the persistent warm agy session, falling back to cold run if needed."""
     try:
         warm = _get_or_create_warm_session("voice_live")
-        settings = {"model": model or "gemini-helium-medium", "auto_approve": True}
+        # Force low-latency reasoning effort for live voice calls
+        fast_model = model or "gemini-helium-low"
+        if fast_model in ("gemini-helium-high", "gemini-helium-medium"):
+            fast_model = "gemini-helium-low"
+        settings = {"model": fast_model, "effort": "none", "auto_approve": True}
         res_text, ok, _ = await warm.execute_turn(prompt, settings, timeout=float(timeout_sec))
         if res_text and res_text.strip():
             return ok, res_text.strip()

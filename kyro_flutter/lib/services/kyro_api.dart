@@ -129,6 +129,7 @@ class ChatSession {
 class KyroConfig {
   final String serverUrl;
   final String token;
+  final String agentName;
   final String model;
   final String language; // "fr_FR" | "en_US"
   final String voiceId;
@@ -142,11 +143,12 @@ class KyroConfig {
   const KyroConfig({
     this.serverUrl = '',
     this.token = '',
+    this.agentName = 'Atlas',
     this.model = 'gemini-helium-high',
     this.language = 'fr_FR',
     this.voiceId = 'fr-FR-RemyMultilingualNeural',
     this.voiceRate = '+10%',
-    this.voiceMode = 'auto',
+    this.voiceMode = 'ptt',
     this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
@@ -164,6 +166,7 @@ class KyroConfig {
   KyroConfig copyWith({
     String? serverUrl,
     String? token,
+    String? agentName,
     String? model,
     String? language,
     String? voiceId,
@@ -177,6 +180,7 @@ class KyroConfig {
       KyroConfig(
         serverUrl: serverUrl ?? this.serverUrl,
         token: token ?? this.token,
+        agentName: agentName ?? this.agentName,
         model: model ?? this.model,
         language: language ?? this.language,
         voiceId: voiceId ?? this.voiceId,
@@ -194,11 +198,12 @@ class KyroConfig {
       return KyroConfig(
         serverUrl: p.getString('kyro_server_url') ?? '',
         token: p.getString('kyro_server_token') ?? '',
+        agentName: p.getString('kyro_agent_name') ?? 'Atlas',
         model: p.getString('kyro_model') ?? 'gemini-helium-high',
         language: p.getString('kyro_lang') ?? 'fr_FR',
         voiceId: p.getString('kyro_voice_id') ?? 'fr-FR-RemyMultilingualNeural',
         voiceRate: p.getString('kyro_voice_rate') ?? '+10%',
-        voiceMode: p.getString('kyro_voice_mode') ?? 'auto',
+        voiceMode: p.getString('kyro_voice_mode') ?? 'ptt',
         ttsEnabled: p.getBool('kyro_tts') ?? false,
         forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
         mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
@@ -214,6 +219,7 @@ class KyroConfig {
       final p = await SharedPreferences.getInstance();
       await p.setString('kyro_server_url', serverUrl.trim());
       await p.setString('kyro_server_token', token.trim());
+      await p.setString('kyro_agent_name', agentName.trim().isEmpty ? 'Atlas' : agentName.trim());
       await p.setString('kyro_model', model);
       await p.setString('kyro_lang', language);
       await p.setString('kyro_voice_id', voiceId);
@@ -425,6 +431,22 @@ class KyroApi {
     }
   }
 
+  Uri wsVoiceUri() {
+    var base = config.serverUrl.trim();
+    while (base.endsWith('/')) {
+      base = base.substring(0, base.length - 1);
+    }
+    if (base.startsWith('https://')) {
+      base = 'wss://${base.substring(8)}';
+    } else if (base.startsWith('http://')) {
+      base = 'ws://${base.substring(7)}';
+    } else if (!base.startsWith('ws://') && !base.startsWith('wss://')) {
+      base = 'wss://$base';
+    }
+    final tok = Uri.encodeQueryComponent(config.token.trim());
+    return Uri.parse('$base/ws/voice?token=$tok');
+  }
+
   Future<String?> startVoiceCall({required String model}) async {
     try {
       final res = await http
@@ -432,9 +454,10 @@ class KyroApi {
             _uri('/api/voice/call/start'),
             headers: _headers,
             body: jsonEncode({
-              'agent_name': 'KYRO',
+              'agent_name': config.agentName,
               'model': model,
               'voice': config.voiceId,
+              'rate': config.voiceRate,
               'source': 'android_mobile',
             }),
           )

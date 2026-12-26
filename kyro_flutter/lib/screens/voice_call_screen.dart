@@ -1,14 +1,18 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../services/kyro_api.dart';
 import '../theme.dart';
 import '../widgets/losange_mascot.dart';
 
-/// Écran d'appel vocal plein écran inspiré de Gemini Live / ChatGPT Voice.
+/// Écran d'appel vocal plein écran avec streaming WebSocket sans coupure
+/// et mode Push-to-Talk + glisser vers le haut pour verrouiller (comme Telegram / WhatsApp).
 class VoiceCallScreen extends StatefulWidget {
   final KyroApi api;
   final String model;
@@ -29,22 +33,35 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   final _speech = SpeechToText();
   final _tts = FlutterTts();
   final _player = AudioPlayer();
-  File? _tempAudio;
-  late String _selectedVoice;
-  late String _voiceMode; // 'auto' | 'ptt'
-  bool _pttHolding = false;
-  List<Map<String, String>> _voices = const [];
+
+  WebSocket? _ws;
+  StreamSubscription? _wsSub;
+  final Queue<String> _audioQueue = Queue<String>();
+  bool _playingChunk = false;
+  bool _turnStreamingDone = true;
+  final List<File> _tempFiles = [];
 
   MascotState _state = MascotState.idle;
   bool _muted = false;
   bool _closed = false;
   bool _sending = false;
-  bool _speechReady = false;
   bool _ending = false;
+  bool _speechReady = false;
   String? _callId;
+  late String _selectedVoice;
+  late String _voiceMode; // 'ptt' | 'auto'
+  bool _pttHolding = false;
+  bool _pttLocked = false;
+  double _pttDragY = 0;
+  double _pttDragX = 0;
+  List<Map<String, String>> _voices = const [];
+
   String _statusText = 'Initialisation...';
   String _liveTranscript = '';
   String _lastReply = '';
+
+  String get _agentName =>
+      widget.api.config.agentName.trim().isEmpty ? 'Atlas' : widget.api.config.agentName.trim();
 
   @override
   void initState() {
@@ -52,45 +69,133 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _selectedVoice = widget.api.config.voiceId;
     _voiceMode = widget.api.config.voiceMode;
     _player.onPlayerComplete.listen((_) {
-      if (!_closed && mounted && !_muted && _state == MascotState.speaking) {
-        if (_voiceMode == 'auto') {
-          _startListening();
-        } else {
-          setState(() {
-            _state = MascotState.idle;
-            _statusText = 'Maintiens appuyé pour parler';
-          });
-        }
-      }
+      _playingChunk = false;
+      _playNextQueuedChunk();
     });
     _boot();
   }
 
+  Future<void> _connectWs() async {
+    try {
+      final uri = widget.api.wsVoiceUri();
+      _ws = await WebSocket.connect(uri.toString()).timeout(const Duration(seconds: 6));
+      _ws!.add(jsonEncode({
+        'type': 'start',
+        'agent_name': _agentName,
+        'model': widget.model,
+        'voice': _selectedVoice,
+        'rate': widget.api.config.voiceRate,
+        'source': 'android_mobile',
+      }));
+      _wsSub = _ws!.listen(
+        _onWsMessage,
+        onError: (_) {
+          _ws = null;
+        },
+        onDone: () {
+          _ws = null;
+        },
+      );
+    } catch (_) {
+      _ws = null;
+    }
+  }
+
+  void _onWsMessage(dynamic raw) {
+    if (_closed || !mounted) return;
+    try {
+      final msg = jsonDecode(raw.toString());
+      if (msg is! Map<String, dynamic>) return;
+      final type = (msg['type'] ?? '').toString();
+      if (type == 'started') {
+        _callId = msg['call_id']?.toString() ?? _callId;
+      } else if (type == 'reply') {
+        final reply = (msg['text'] ?? '').toString().trim();
+        if (msg['call_id'] != null) _callId = msg['call_id'].toString();
+        setState(() {
+          _lastReply = reply;
+        });
+        widget.onTurnComplete?.call(_liveTranscript, reply);
+      } else if (type == 'audio_chunk') {
+        final b64 = (msg['data_b64'] ?? '').toString();
+        if (b64.isNotEmpty) {
+          _audioQueue.add(b64);
+          if (!_playingChunk) _playNextQueuedChunk();
+        }
+      } else if (type == 'turn_done') {
+        _turnStreamingDone = true;
+        _sending = false;
+        if (!_playingChunk && _audioQueue.isEmpty) {
+          _onSpeakingFinished();
+        }
+      } else if (type == 'error') {
+        _sending = false;
+        _turnStreamingDone = true;
+        setState(() {
+          _state = MascotState.idle;
+          _statusText = (msg['error'] ?? 'Erreur').toString();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _playNextQueuedChunk() async {
+    if (_closed || !mounted) return;
+    if (_audioQueue.isEmpty) {
+      if (_turnStreamingDone && _state == MascotState.speaking) {
+        _onSpeakingFinished();
+      }
+      return;
+    }
+    _playingChunk = true;
+    final b64 = _audioQueue.removeFirst();
+    try {
+      final bytes = base64Decode(b64);
+      final file = File('${Directory.systemTemp.path}/kyro_c_${DateTime.now().microsecondsSinceEpoch}.mp3');
+      await file.writeAsBytes(bytes, flush: true);
+      _tempFiles.add(file);
+      if (_tempFiles.length > 6) {
+        final old = _tempFiles.removeAt(0);
+        try {
+          if (await old.exists()) await old.delete();
+        } catch (_) {}
+      }
+      if (!_closed && mounted) {
+        setState(() {
+          _state = MascotState.speaking;
+          _statusText = '$_agentName parle...';
+        });
+      }
+      await _player.play(DeviceFileSource(file.path));
+    } catch (_) {
+      _playingChunk = false;
+      _playNextQueuedChunk();
+    }
+  }
+
+  void _onSpeakingFinished() {
+    if (_closed || !mounted) return;
+    if (_voiceMode == 'auto' && !_muted) {
+      _startListening();
+    } else {
+      setState(() {
+        _state = MascotState.idle;
+        _statusText = _voiceMode == 'ptt'
+            ? 'Maintiens pour parler (↑ verrouiller)'
+            : 'Appuie sur le losange pour parler';
+      });
+    }
+  }
+
   Future<void> _boot() async {
-    _callId = await widget.api.startVoiceCall(model: widget.model);
+    unawaited(_connectWs());
+    _callId ??= await widget.api.startVoiceCall(model: widget.model);
     _voices = await widget.api.fetchVoices();
     if (mounted) setState(() {});
+
     try {
       await _tts.setLanguage(widget.api.config.ttsLocale);
-      await _tts.setSpeechRate(0.5);
-      _tts.setStartHandler(() {
-        if (!_closed && mounted) {
-          setState(() {
-            _state = MascotState.speaking;
-            _statusText = 'KYRO parle...';
-          });
-        }
-      });
-      _tts.setCompletionHandler(() {
-        if (!_closed && mounted && !_muted) {
-          _startListening();
-        }
-      });
-      _tts.setCancelHandler(() {
-        if (!_closed && mounted) {
-          setState(() => _state = MascotState.idle);
-        }
-      });
+      await _tts.setSpeechRate(0.54);
     } catch (_) {}
 
     try {
@@ -98,7 +203,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         onStatus: (s) {
           if (_closed || !mounted) return;
           if ((s == 'done' || s == 'notListening') && _state == MascotState.listening) {
-            if (_voiceMode == 'ptt' && _pttHolding) return;
+            if (_voiceMode == 'ptt' && (_pttHolding || _pttLocked)) {
+              // Keep listening seamlessly while user holds or locked PTT
+              Future.delayed(const Duration(milliseconds: 120), () {
+                if (!_closed && mounted && (_pttHolding || _pttLocked) && !_sending) {
+                  _startListening(clearTranscript: false);
+                }
+              });
+              return;
+            }
             if (_liveTranscript.trim().isNotEmpty) {
               _sendTurn(_liveTranscript.trim());
             } else if (_voiceMode == 'auto' && !_muted && !_sending) {
@@ -111,7 +224,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               setState(() {
                 _state = MascotState.idle;
                 _statusText = _voiceMode == 'ptt'
-                    ? 'Maintiens appuyé pour parler'
+                    ? 'Maintiens pour parler (↑ verrouiller)'
                     : 'Appuie sur le losange pour parler';
               });
             }
@@ -121,10 +234,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           if (_closed || !mounted) return;
           final msg = err.errorMsg.toLowerCase();
           final transient = msg.contains('no_match') || msg.contains('timeout') || msg.contains('busy');
-          if (transient && _voiceMode == 'auto' && !_muted && !_sending) {
-            Future.delayed(const Duration(milliseconds: 350), () {
-              if (!_closed && mounted && _voiceMode == 'auto' && !_muted && !_sending) {
-                _startListening();
+          if (transient && ((_voiceMode == 'auto' && !_muted) || _pttLocked || _pttHolding) && !_sending) {
+            Future.delayed(const Duration(milliseconds: 250), () {
+              if (!_closed && mounted && !_sending) {
+                _startListening(clearTranscript: false);
               }
             });
             return;
@@ -132,7 +245,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           setState(() {
             _state = MascotState.idle;
             _statusText = _voiceMode == 'ptt'
-                ? 'Maintiens appuyé pour parler'
+                ? 'Maintiens pour parler (↑ verrouiller)'
                 : 'Micro indisponible — appuie pour réessayer';
           });
         },
@@ -148,7 +261,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       } else {
         setState(() {
           _state = MascotState.idle;
-          _statusText = 'Maintiens appuyé pour parler';
+          _statusText = 'Maintiens pour parler (↑ verrouiller)';
         });
       }
     } else {
@@ -159,22 +272,22 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     }
   }
 
-  Future<void> _startListening() async {
+  Future<void> _startListening({bool clearTranscript = true}) async {
     if (_closed || _muted || !_speechReady) return;
-    try {
-      await _tts.stop();
-    } catch (_) {}
+    await _stopAllAudio();
     if (!mounted) return;
     setState(() {
       _state = MascotState.listening;
-      _statusText = 'Je t\'écoute...';
-      _liveTranscript = '';
+      _statusText = _pttLocked
+          ? '🔒 Enregistrement verrouillé...'
+          : (_pttHolding ? 'Parle... (↑ glisse pour verrouiller)' : 'Je t\'écoute...');
+      if (clearTranscript) _liveTranscript = '';
     });
     try {
       await _speech.listen(
         localeId: widget.api.config.language,
         listenFor: Duration(seconds: _voiceMode == 'ptt' ? 60 : 35),
-        pauseFor: Duration(milliseconds: _voiceMode == 'ptt' ? 4000 : 1400),
+        pauseFor: Duration(milliseconds: _voiceMode == 'ptt' ? 5000 : 1200),
         partialResults: true,
         cancelOnError: false,
         onResult: (res) {
@@ -189,22 +302,57 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       if (mounted) {
         setState(() {
           _state = MascotState.idle;
-          _statusText = _voiceMode == 'ptt' ? 'Maintiens appuyé pour parler' : 'Appuie pour parler';
+          _statusText = _voiceMode == 'ptt' ? 'Maintiens pour parler (↑ verrouiller)' : 'Appuie pour parler';
         });
       }
     }
   }
 
   Future<void> _onPttDown() async {
-    if (_closed || _sending || _muted || !_speechReady) return;
+    if (_closed || _sending || _muted || !_speechReady || _pttLocked) return;
+    HapticFeedback.lightImpact();
     _pttHolding = true;
+    _pttDragY = 0;
+    _pttDragX = 0;
     await _stopAllAudio();
-    await _startListening();
+    await _startListening(clearTranscript: true);
+  }
+
+  void _onPttDragUpdate(DragUpdateDetails d) {
+    if (!_pttHolding || _pttLocked) return;
+    setState(() {
+      _pttDragY += d.delta.dy;
+      _pttDragX += d.delta.dx;
+    });
+    if (_pttDragY < -44) {
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _pttLocked = true;
+        _pttHolding = false;
+        _pttDragY = 0;
+        _pttDragX = 0;
+        _statusText = '🔒 Enregistrement verrouillé...';
+      });
+    } else if (_pttDragX < -75) {
+      HapticFeedback.heavyImpact();
+      _cancelPttRecording();
+    }
   }
 
   Future<void> _onPttUp() async {
+    if (_pttLocked) return;
     if (!_pttHolding) return;
     _pttHolding = false;
+    setState(() {
+      _pttDragY = 0;
+      _pttDragX = 0;
+    });
+    await _finishPttAndSend();
+  }
+
+  Future<void> _finishPttAndSend() async {
+    _pttHolding = false;
+    _pttLocked = false;
     try {
       await _speech.stop();
     } catch (_) {}
@@ -214,13 +362,32 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     } else if (mounted) {
       setState(() {
         _state = MascotState.idle;
-        _statusText = 'Maintiens appuyé pour parler';
+        _statusText = 'Maintiens pour parler (↑ verrouiller)';
+      });
+    }
+  }
+
+  Future<void> _cancelPttRecording() async {
+    _pttHolding = false;
+    _pttLocked = false;
+    _pttDragY = 0;
+    _pttDragX = 0;
+    try {
+      await _speech.stop();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _liveTranscript = '';
+        _state = MascotState.idle;
+        _statusText = 'Annulé — maintiens pour parler';
       });
     }
   }
 
   Future<void> _toggleVoiceMode() async {
     final next = _voiceMode == 'auto' ? 'ptt' : 'auto';
+    _pttHolding = false;
+    _pttLocked = false;
     setState(() => _voiceMode = next);
     await widget.api.config.copyWith(voiceMode: next).save();
     await _stopAllAudio();
@@ -232,7 +399,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     } else if (mounted) {
       setState(() {
         _state = MascotState.idle;
-        _statusText = 'Maintiens appuyé pour parler';
+        _statusText = 'Maintiens pour parler (↑ verrouiller)';
       });
     }
   }
@@ -240,6 +407,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   Future<void> _sendTurn(String text) async {
     if (_closed || _sending || _state == MascotState.thinking) return;
     _sending = true;
+    _turnStreamingDone = false;
+    _audioQueue.clear();
     try {
       await _speech.stop();
     } catch (_) {}
@@ -253,15 +422,36 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       _liveTranscript = text;
     });
 
+    // Prefer low-latency WebSocket streaming (gapless prefetched chunks)
+    if (_ws != null && _ws!.readyState == WebSocket.open) {
+      try {
+        _ws!.add(jsonEncode({
+          'type': 'turn',
+          'text': text,
+          'model': widget.model,
+          'voice': _selectedVoice,
+          'rate': widget.api.config.voiceRate,
+          'language': widget.api.config.language,
+          'agent_name': _agentName,
+          'source': 'android_mobile',
+        }));
+        return;
+      } catch (_) {
+        _ws = null;
+      }
+    }
+
+    // Fallback REST call
     final res = await KyroApi(widget.api.config.copyWith(voiceId: _selectedVoice)).sendVoiceTurn(
       callId: _callId,
       text: text,
       model: widget.model,
     );
     _sending = false;
+    _turnStreamingDone = true;
     if (_closed || !mounted) return;
     if (res['duplicate'] == true) {
-      if (!_muted) _startListening();
+      _onSpeakingFinished();
       return;
     }
     if (res['call_id'] != null) {
@@ -272,50 +462,26 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         ? ((res['reply'] ?? '').toString().trim().isEmpty ? 'C\'est fait.' : (res['reply'] ?? '').toString().trim())
         : (res['error'] ?? 'Erreur réseau').toString();
 
-    setState(() {
-      _lastReply = reply;
-    });
+    setState(() => _lastReply = reply);
     widget.onTurnComplete?.call(text, reply);
 
     final audioB64 = (res['audio_b64'] ?? '').toString().trim();
     if (audioB64.isNotEmpty) {
-      await _playServerMp3(audioB64);
+      _audioQueue.add(audioB64);
+      await _playNextQueuedChunk();
     } else {
       try {
         final spoken = reply.length > 600 ? '${reply.substring(0, 600)}...' : reply;
         await _tts.speak(spoken);
       } catch (_) {
-        if (mounted && !_muted) _startListening();
+        _onSpeakingFinished();
       }
-    }
-  }
-
-  Future<void> _playServerMp3(String b64) async {
-    try {
-      await _tts.stop();
-      await _player.stop();
-      if (_tempAudio != null && await _tempAudio!.exists()) {
-        try {
-          await _tempAudio!.delete();
-        } catch (_) {}
-      }
-      final bytes = base64Decode(b64);
-      final file = File('${Directory.systemTemp.path}/kyro_live_${DateTime.now().millisecondsSinceEpoch}.mp3');
-      await file.writeAsBytes(bytes, flush: true);
-      _tempAudio = file;
-      if (!_closed && mounted) {
-        setState(() {
-          _state = MascotState.speaking;
-          _statusText = 'KYRO parle...';
-        });
-      }
-      await _player.play(DeviceFileSource(file.path));
-    } catch (_) {
-      if (mounted && !_muted) _startListening();
     }
   }
 
   Future<void> _stopAllAudio() async {
+    _audioQueue.clear();
+    _playingChunk = false;
     try {
       await _player.stop();
     } catch (_) {}
@@ -351,7 +517,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                 icon: const Icon(Icons.play_arrow_rounded),
                 onPressed: () async {
                   final b64 = await widget.api.previewVoice(v['id'] ?? '');
-                  if (b64.isNotEmpty) await _playServerMp3(b64);
+                  if (b64.isNotEmpty) {
+                    _audioQueue.clear();
+                    _turnStreamingDone = true;
+                    _audioQueue.add(b64);
+                    await _playNextQueuedChunk();
+                  }
                 },
               ),
               onTap: () => Navigator.pop(ctx, v['id']),
@@ -368,6 +539,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   Future<void> _toggleMute() async {
     setState(() => _muted = !_muted);
     if (_muted) {
+      _pttHolding = false;
+      _pttLocked = false;
       try {
         await _speech.stop();
         await _stopAllAudio();
@@ -376,27 +549,41 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         _state = MascotState.idle;
         _statusText = 'Micro coupé';
       });
-    } else {
+    } else if (_voiceMode == 'auto') {
       await _startListening();
+    } else {
+      setState(() {
+        _state = MascotState.idle;
+        _statusText = 'Maintiens pour parler (↑ verrouiller)';
+      });
     }
   }
 
   Future<void> _interrupt() async {
+    await _stopAllAudio();
     try {
-      await _stopAllAudio();
       await _speech.stop();
     } catch (_) {}
-    if (!_muted) {
+    if (!_muted && _voiceMode == 'auto') {
       await _startListening();
+    } else if (mounted) {
+      setState(() {
+        _state = MascotState.idle;
+        _statusText = 'Maintiens pour parler (↑ verrouiller)';
+      });
     }
   }
 
   Future<void> _hangupAndSummarize() async {
     if (_ending) return;
     _ending = true;
+    _pttHolding = false;
+    _pttLocked = false;
     try {
       await _speech.stop();
       await _stopAllAudio();
+      await _wsSub?.cancel();
+      await _ws?.close();
     } catch (_) {}
     if (mounted) {
       setState(() {
@@ -421,6 +608,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _closed = true;
     try {
       _speech.stop();
+      _wsSub?.cancel();
+      _ws?.close();
       _player.dispose();
       _tts.stop();
     } catch (_) {}
@@ -468,7 +657,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                         ),
                         const SizedBox(width: 7),
                         Text(
-                          'KYRO Live',
+                          '$_agentName Live',
                           style: TextStyle(
                             color: textColor,
                             fontSize: 12.5,
@@ -498,7 +687,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                   ),
                   IconButton(
                     icon: Icon(Icons.close_rounded, color: muted),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _hangupAndSummarize,
                   ),
                 ],
               ),
@@ -515,6 +704,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               const SizedBox(height: 20),
               Text(
                 _statusText,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: textColor,
                   fontSize: 18,
@@ -551,59 +741,110 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
               const Spacer(),
 
-              // Bottom call controls
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _CallBtn(
-                    icon: _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                    label: _muted ? 'Muet' : 'Micro',
-                    bg: _muted ? KyroTokens.amber.withOpacity(0.2) : (isDark ? KyroTokens.darkElevated : Colors.white),
-                    fg: _muted ? KyroTokens.amber : textColor,
-                    onTap: _toggleMute,
-                  ),
-                  GestureDetector(
-                    onTapDown: _voiceMode == 'ptt' ? (_) => _onPttDown() : null,
-                    onTapUp: _voiceMode == 'ptt' ? (_) => _onPttUp() : null,
-                    onTapCancel: _voiceMode == 'ptt' ? _onPttUp : null,
-                    onTap: _voiceMode == 'auto' ? _interrupt : null,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 120),
-                          width: _pttHolding ? 76 : 68,
-                          height: _pttHolding ? 76 : 68,
-                          decoration: BoxDecoration(
-                            color: _pttHolding ? KyroTokens.emerald : primary,
-                            shape: BoxShape.circle,
-                            boxShadow: _pttHolding
-                                ? [BoxShadow(color: KyroTokens.emerald.withOpacity(0.45), blurRadius: 18, spreadRadius: 2)]
-                                : null,
-                          ),
-                          child: Icon(
-                            _voiceMode == 'ptt' ? Icons.touch_app_rounded : Icons.graphic_eq_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _voiceMode == 'ptt' ? (_pttHolding ? 'Parle...' : 'Maintenir') : 'Parler',
-                          style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500),
-                        ),
-                      ],
+              // Slide-up lock hint while holding PTT
+              if (_pttHolding && !_pttLocked)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: primary.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Text(
+                      '↑ Glisse vers le haut pour verrouiller  ·  ← Annuler',
+                      style: TextStyle(color: textColor, fontSize: 12, fontWeight: FontWeight.w500),
                     ),
                   ),
-                  _CallBtn(
-                    icon: Icons.call_end_rounded,
-                    label: 'Raccrocher',
-                    bg: KyroTokens.red,
-                    fg: Colors.white,
-                    onTap: _hangupAndSummarize,
-                  ),
-                ],
-              ),
+                ),
+
+              // Bottom call controls (Locked PTT bar OR normal controls)
+              if (_pttLocked)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _CallBtn(
+                      icon: Icons.delete_outline_rounded,
+                      label: 'Annuler',
+                      bg: isDark ? KyroTokens.darkElevated : Colors.white,
+                      fg: KyroTokens.red,
+                      onTap: _cancelPttRecording,
+                    ),
+                    _CallBtn(
+                      icon: Icons.send_rounded,
+                      label: 'Envoyer',
+                      bg: KyroTokens.emerald,
+                      fg: Colors.white,
+                      onTap: _finishPttAndSend,
+                      size: 72,
+                    ),
+                    _CallBtn(
+                      icon: Icons.call_end_rounded,
+                      label: 'Raccrocher',
+                      bg: KyroTokens.red,
+                      fg: Colors.white,
+                      onTap: _hangupAndSummarize,
+                    ),
+                  ],
+                )
+              else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _CallBtn(
+                      icon: _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                      label: _muted ? 'Muet' : 'Micro',
+                      bg: _muted ? KyroTokens.amber.withOpacity(0.2) : (isDark ? KyroTokens.darkElevated : Colors.white),
+                      fg: _muted ? KyroTokens.amber : textColor,
+                      onTap: _toggleMute,
+                    ),
+                    GestureDetector(
+                      onTapDown: _voiceMode == 'ptt' ? (_) => _onPttDown() : null,
+                      onTapUp: _voiceMode == 'ptt' ? (_) => _onPttUp() : null,
+                      onTapCancel: _voiceMode == 'ptt' ? _onPttUp : null,
+                      onPanUpdate: _voiceMode == 'ptt' ? _onPttDragUpdate : null,
+                      onPanEnd: _voiceMode == 'ptt' ? (_) => _onPttUp() : null,
+                      onTap: _voiceMode == 'auto' ? _interrupt : null,
+                      child: Transform.translate(
+                        offset: Offset(_pttDragX.clamp(-50, 0), _pttDragY.clamp(-50, 0)),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 120),
+                              width: _pttHolding ? 76 : 68,
+                              height: _pttHolding ? 76 : 68,
+                              decoration: BoxDecoration(
+                                color: _pttHolding ? KyroTokens.emerald : primary,
+                                shape: BoxShape.circle,
+                                boxShadow: _pttHolding
+                                    ? [BoxShadow(color: KyroTokens.emerald.withOpacity(0.45), blurRadius: 18, spreadRadius: 2)]
+                                    : null,
+                              ),
+                              child: Icon(
+                                _voiceMode == 'ptt' ? Icons.mic_rounded : Icons.graphic_eq_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _voiceMode == 'ptt' ? (_pttHolding ? 'Parle...' : 'Maintenir') : 'Parler',
+                              style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    _CallBtn(
+                      icon: Icons.call_end_rounded,
+                      label: 'Raccrocher',
+                      bg: KyroTokens.red,
+                      fg: Colors.white,
+                      onTap: _hangupAndSummarize,
+                    ),
+                  ],
+                ),
               const SizedBox(height: 18),
             ],
           ),
@@ -627,29 +868,27 @@ class _CallBtn extends StatelessWidget {
     required this.bg,
     required this.fg,
     required this.onTap,
-    this.size = 58,
+    this.size = 56,
   });
 
   @override
   Widget build(BuildContext context) {
+    final muted = Theme.of(context).brightness == Brightness.dark ? KyroTokens.darkMuted : KyroTokens.lightMuted;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Material(
-          color: bg,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Icon(icon, color: fg, size: size * 0.44),
-            ),
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(size),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+            child: Icon(icon, color: fg, size: size * 0.44),
           ),
         ),
         const SizedBox(height: 8),
-        Text(label, style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
+        Text(label, style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
       ],
     );
   }

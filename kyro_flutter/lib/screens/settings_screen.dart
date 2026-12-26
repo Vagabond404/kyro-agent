@@ -32,6 +32,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   late final TextEditingController _urlCtrl;
   late final TextEditingController _tokCtrl;
+  late final TextEditingController _nameCtrl;
   late String _model;
   late String _lang;
   late String _voiceId;
@@ -50,6 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _urlCtrl = TextEditingController(text: widget.config.serverUrl);
     _tokCtrl = TextEditingController(text: widget.config.token);
+    _nameCtrl = TextEditingController(text: widget.config.agentName);
     _model = widget.config.model;
     _lang = widget.config.language;
     _voiceId = widget.config.voiceId;
@@ -65,12 +67,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _urlCtrl.dispose();
     _tokCtrl.dispose();
+    _nameCtrl.dispose();
     super.dispose();
   }
 
   KyroConfig _current() => KyroConfig(
         serverUrl: _urlCtrl.text.trim(),
         token: _tokCtrl.text.trim(),
+        agentName: _nameCtrl.text.trim().isEmpty ? 'Atlas' : _nameCtrl.text.trim(),
         model: _model,
         language: _lang,
         voiceId: _voiceId,
@@ -158,6 +162,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         const Text('Apparence & mascotte', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
+        TextField(
+          controller: _nameCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Nom de l\'agent (ex: Atlas)',
+            hintText: 'Atlas',
+          ),
+          onSubmitted: (_) => _save(),
+          onEditingComplete: () => _save(),
+        ),
+        const SizedBox(height: 12),
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'dark', label: Text('Sombre')),
