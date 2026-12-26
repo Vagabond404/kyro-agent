@@ -259,16 +259,18 @@ class WakeWordForegroundService : Service() {
         }
 
         val clean = rawKeyword.trim().ifEmpty { "Atlas" }
-        val phrases = linkedSetOf(clean, "HEY $clean", "OK $clean", "AT LAS", "HELLO $clean")
+        val phrases = linkedSetOf(clean, "HEY $clean", "OK $clean", "HELLO $clean")
         val lines = mutableListOf<String>()
         for (p in phrases) {
             val tok = tokenizePhrase(p)
+            // Sherpa-ONNX C++ parser splits lines on whitespace and calls exit(-1) on spaces after '@'!
+            val safeLabel = p.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').ifEmpty { "Atlas" }
             if (tok.isNotBlank()) {
-                lines.add("$tok :1.2 #0.18 @$p")
+                lines.add("$tok :1.2 #0.20 @$safeLabel")
             }
         }
         if (lines.isEmpty()) {
-            lines.add("\u2581AT LA S :1.2 #0.18 @Atlas")
+            lines.add("\u2581AT LA S :1.2 #0.20 @Atlas")
         }
         val kwFile = File(modelDir, "keywords.txt")
         kwFile.writeText(lines.joinToString("\n") + "\n")

@@ -720,7 +720,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 10),
         Center(
           child: Text(
-            'KYRO Android v2.2.0',
+            'KYRO Android v2.2.1',
             style: TextStyle(fontSize: 11.5, color: Theme.of(context).hintColor),
           ),
         ),

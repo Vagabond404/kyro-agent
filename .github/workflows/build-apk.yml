@@ -182,6 +182,7 @@ jobs:
               android:foregroundServiceType="microphone|mediaPlayback" />
           <service
               android:name=".WakeWordForegroundService"
+              android:process=":wakeword"
               android:exported="false"
               android:foregroundServiceType="microphone" />
           <service
