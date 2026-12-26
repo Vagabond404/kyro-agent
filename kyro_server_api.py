@@ -244,6 +244,8 @@ def mobile_chat(body: MobileChatPayload):
         full_prompt = (
             "[KYRO MOBILE CONTEXT] You can spawn subagents, schedule background research tasks "
             "(tasks.py / self_call.py), and send files or messages directly to Telegram (tg_send.py --file) when needed.\n\n"
+            + kyro_voice_engine.PHONE_CONTROL_PROMPT
+            + "\n\n"
             + prompt
         )
 
@@ -275,7 +277,10 @@ def mobile_chat(body: MobileChatPayload):
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-    reply = (res.stdout or "").strip() or (res.stderr or "").strip()
+    raw_reply = (res.stdout or "").strip() or (res.stderr or "").strip()
+    reply, phone_actions = kyro_voice_engine.extract_phone_actions(raw_reply)
+    if not reply and phone_actions:
+        reply = "C'est fait."
     sent_tg = False
     if body.send_telegram and reply:
         tg_res = send_telegram_webhook_message(message=reply[:3800], title="KYRO Mobile")
@@ -284,6 +289,7 @@ def mobile_chat(body: MobileChatPayload):
     return {
         "ok": res.returncode == 0,
         "reply": reply,
+        "phone_actions": phone_actions,
         "returncode": res.returncode,
         "sent_telegram": sent_tg,
         "attachments": [{"name": sf["name"], "mime_type": sf["mime_type"]} for sf in saved_files],
@@ -681,9 +687,12 @@ async def voice_call_turn(body: VoiceTurnPayload):
         }
 
     sess.add_turn("user", user_text)
-    ok, reply, lane = await kyro_voice_engine.run_voice_turn_smart(
+    ok, raw_reply, lane = await kyro_voice_engine.run_voice_turn_smart(
         user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
     )
+    reply, phone_actions = kyro_voice_engine.extract_phone_actions(raw_reply)
+    if not reply and phone_actions:
+        reply = "C'est fait."
     sess.add_turn("assistant", reply)
 
     spoken = kyro_voice_engine.clean_text_for_speech(reply, max_chars=550)
@@ -700,6 +709,7 @@ async def voice_call_turn(body: VoiceTurnPayload):
         "lane": lane,
         "user_text": user_text,
         "reply": reply,
+        "phone_actions": phone_actions,
         "spoken_text": spoken,
         "audio_mime": "audio/mpeg",
         "audio_b64": audio_b64,
@@ -799,9 +809,12 @@ async def ws_voice_stream(ws: WebSocket):
                 await ws.send_json({"type": "user_transcript", "text": user_text})
                 await ws.send_json({"type": "status", "state": "thinking"})
                 sess.add_turn("user", user_text)
-                ok, reply, lane = await kyro_voice_engine.run_voice_turn_smart(
+                ok, raw_reply, lane = await kyro_voice_engine.run_voice_turn_smart(
                     user_text, sess, pro_model=sess.model or "gemini-helium-medium", timeout_sec=90
                 )
+                reply, phone_actions = kyro_voice_engine.extract_phone_actions(raw_reply)
+                if not reply and phone_actions:
+                    reply = "C'est fait."
                 sess.add_turn("assistant", reply)
                 llm_ms = int((_time.time() - t0) * 1000)
 
@@ -809,6 +822,7 @@ async def ws_voice_stream(ws: WebSocket):
                     "type": "reply",
                     "ok": ok,
                     "text": reply,
+                    "phone_actions": phone_actions,
                     "call_id": sess.call_id,
                     "lane": lane,
                     "latency_ms": llm_ms,

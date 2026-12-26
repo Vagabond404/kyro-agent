@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/kyro_api.dart';
+import '../services/phone_control.dart';
 import '../theme.dart';
 import '../widgets/losange_mascot.dart';
 
@@ -46,6 +47,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _testing = false;
   String? _testStatus;
   bool _testOk = false;
+  bool _a11yEnabled = false;
 
   @override
   void initState() {
@@ -63,6 +65,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _forwardTg = widget.config.forwardTelegram;
     _mascotColor = widget.config.mascotColorValue;
     _themeMode = widget.config.themeMode;
+    _refreshA11y();
+  }
+
+  Future<void> _refreshA11y() async {
+    final enabled = await PhoneControl.isAccessibilityEnabled();
+    if (mounted) setState(() => _a11yEnabled = enabled);
   }
 
   @override
@@ -181,14 +189,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
             border: Border.all(color: divider),
             borderRadius: BorderRadius.circular(16),
           ),
-          child: SwitchListTile(
-            title: Text('Écoute « ${_nameCtrl.text.trim().isEmpty ? 'Atlas' : _nameCtrl.text.trim()} » 24/7 (Sherpa-ONNX)', style: const TextStyle(fontSize: 14)),
-            subtitle: const Text('Hors-ligne · Dis son nom pour ouvrir l\'appel vocal', style: TextStyle(fontSize: 12)),
-            value: _wakeWord,
-            onChanged: (v) {
-              setState(() => _wakeWord = v);
-              _save();
-            },
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: Text('Écoute « ${_nameCtrl.text.trim().isEmpty ? 'Atlas' : _nameCtrl.text.trim()} » 24/7 (Sherpa-ONNX)', style: const TextStyle(fontSize: 14)),
+                subtitle: const Text('Hors-ligne · Dis son nom pour ouvrir l\'appel vocal', style: TextStyle(fontSize: 12)),
+                value: _wakeWord,
+                onChanged: (v) {
+                  setState(() => _wakeWord = v);
+                  _save();
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  _a11yEnabled ? Icons.verified_user_rounded : Icons.phonelink_setup_rounded,
+                  color: _a11yEnabled ? KyroTokens.emerald : Color(_mascotColor),
+                ),
+                title: const Text('Contrôle des apps (Accessibilité)', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  _a11yEnabled
+                      ? 'Activé · Alarmes, minuteurs, apps, clics et saisie prêts'
+                      : 'Alarmes/apps prêts · Active pour cliquer/écrire dans les apps',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    await PhoneControl.openAccessibilitySettings();
+                    await Future.delayed(const Duration(seconds: 1));
+                    await _refreshA11y();
+                  },
+                  child: Text(_a11yEnabled ? 'Gérer' : 'Activer'),
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),

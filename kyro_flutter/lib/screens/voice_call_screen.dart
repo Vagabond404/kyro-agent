@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../services/kyro_api.dart';
+import '../services/phone_control.dart';
 import '../theme.dart';
 import '../widgets/losange_mascot.dart';
 
@@ -62,6 +63,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   String _liveTranscript = '';
   String _lastReply = '';
   String _latencyBadge = '';
+  String _actionBadge = '';
   Offset? _pttOrigin;
 
   String get _agentName =>
@@ -151,8 +153,18 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         setState(() {
           _lastReply = reply;
           _latencyBadge = sec.isNotEmpty ? '$laneLabel · $sec' : laneLabel;
+          _actionBadge = '';
         });
         widget.onTurnComplete?.call(_liveTranscript, reply);
+        final phoneActions = msg['phone_actions'];
+        if (phoneActions is List && phoneActions.isNotEmpty) {
+          PhoneControl.executeActions(phoneActions).then((r) {
+            if (!mounted || _closed) return;
+            if (r.joinedSummary.isNotEmpty) {
+              setState(() => _actionBadge = '📱 ${r.joinedSummary}');
+            }
+          });
+        }
       } else if (type == 'audio_chunk') {
         final b64 = (msg['data_b64'] ?? '').toString();
         if (b64.isNotEmpty) {
@@ -503,8 +515,20 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         ? ((res['reply'] ?? '').toString().trim().isEmpty ? 'C\'est fait.' : (res['reply'] ?? '').toString().trim())
         : (res['error'] ?? 'Erreur réseau').toString();
 
-    setState(() => _lastReply = reply);
+    setState(() {
+      _lastReply = reply;
+      _actionBadge = '';
+    });
     widget.onTurnComplete?.call(text, reply);
+    final phoneActions = res['phone_actions'];
+    if (phoneActions is List && phoneActions.isNotEmpty) {
+      unawaited(PhoneControl.executeActions(phoneActions).then((r) {
+        if (!mounted || _closed) return;
+        if (r.joinedSummary.isNotEmpty) {
+          setState(() => _actionBadge = '📱 ${r.joinedSummary}');
+        }
+      }));
+    }
 
     final audioB64 = (res['audio_b64'] ?? '').toString().trim();
     if (audioB64.isNotEmpty) {
@@ -763,6 +787,21 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                   child: Text(
                     _latencyBadge,
                     style: TextStyle(color: primary, fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+              if (_actionBadge.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: KyroTokens.emerald.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _actionBadge,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: KyroTokens.emerald, fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],

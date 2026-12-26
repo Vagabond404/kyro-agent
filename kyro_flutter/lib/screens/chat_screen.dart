@@ -9,6 +9,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../services/kyro_api.dart';
+import '../services/phone_control.dart';
 import '../theme.dart';
 import '../widgets/losange_mascot.dart';
 import 'voice_call_screen.dart';
@@ -396,6 +397,24 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     widget.onSessionChanged();
     _scrollToEnd();
+
+    final phoneActions = res['phone_actions'];
+    if (ok && phoneActions is List && phoneActions.isNotEmpty) {
+      final pr = await PhoneControl.executeActions(phoneActions);
+      if (mounted && pr.joinedSummary.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('📱 ${pr.joinedSummary}'),
+            action: pr.needsAccessibility
+                ? SnackBarAction(
+                    label: 'Activer',
+                    onPressed: () => PhoneControl.openAccessibilitySettings(),
+                  )
+                : null,
+          ),
+        );
+      }
+    }
 
     if (ok && widget.api.config.ttsEnabled && replyText.isNotEmpty) {
       await _speakMessage(assistantMsg);

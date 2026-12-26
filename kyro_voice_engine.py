@@ -108,11 +108,56 @@ def resolve_voice(voice_id: Optional[str]) -> str:
     return DEFAULT_VOICE
 
 
+PHONE_CONTROL_PROMPT = (
+    "[ANDROID PHONE CONTROL]\n"
+    "The user is on their Android phone with native phone control enabled.\n"
+    "When they ask to control their phone, append one or more exact tags at the end of your reply:\n"
+    "[[PHONE_ACTION:{\"type\":\"...\"}]]\n"
+    "Supported actions:\n"
+    "- Alarm: {\"type\":\"set_alarm\",\"hour\":7,\"minute\":30,\"label\":\"Réveil\"}\n"
+    "- Timer: {\"type\":\"set_timer\",\"seconds\":300,\"label\":\"Pâtes\"}\n"
+    "- Open app: {\"type\":\"open_app\",\"app_name\":\"YouTube\"}\n"
+    "- Open URL/search: {\"type\":\"open_url\",\"url\":\"https://www.youtube.com/results?search_query=lofi\"}\n"
+    "- Call/Dial: {\"type\":\"dial\",\"number\":\"0612345678\"}\n"
+    "- SMS: {\"type\":\"send_sms\",\"number\":\"0612345678\",\"body\":\"Salut\"}\n"
+    "- Media: {\"type\":\"media_control\",\"command\":\"play_pause|next|previous|stop\"}\n"
+    "- Volume: {\"type\":\"set_volume\",\"level\":50} (or \"up\"/\"down\"/\"mute\")\n"
+    "- Flashlight: {\"type\":\"flashlight\",\"on\":true}\n"
+    "- Settings: {\"type\":\"open_settings\",\"panel\":\"wifi|bluetooth|display|sound|battery|accessibility|main\"}\n"
+    "- UI control (Accessibility): {\"type\":\"click_text\",\"text\":\"Rechercher\"}, "
+    "{\"type\":\"type_text\",\"text\":\"bonjour\"}, {\"type\":\"scroll\",\"direction\":\"down|up|left|right\"}, "
+    "{\"type\":\"global_action\",\"action\":\"back|home|recents|notifications|screenshot\"}, {\"type\":\"wait\",\"ms\":1200}\n"
+    "You can chain multiple [[PHONE_ACTION:...]] tags (e.g. open_app + wait + click_text + type_text).\n"
+    "Keep your spoken/written confirmation brief and natural; NEVER mention the JSON tag in your prose."
+)
+
+_PHONE_ACTION_RE = re.compile(r"\[\[PHONE_ACTION:(\{.*?\})\]\]", re.DOTALL)
+
+
+def extract_phone_actions(text: str) -> tuple[str, List[Dict[str, Any]]]:
+    """Extract [[PHONE_ACTION:{...}]] directives and return (clean_text, actions_list)."""
+    if not text:
+        return "", []
+    actions: List[Dict[str, Any]] = []
+    for m in _PHONE_ACTION_RE.finditer(text):
+        raw_json = m.group(1).strip()
+        try:
+            obj = json.loads(raw_json)
+            if isinstance(obj, dict) and obj.get("type"):
+                actions.append(obj)
+        except Exception:
+            continue
+    cleaned = _PHONE_ACTION_RE.sub("", text)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned, actions
+
+
 def clean_text_for_speech(text: str, max_chars: int = 900) -> str:
-    """Strip markdown formatting, URLs, and code blocks for natural spoken output."""
+    """Strip markdown formatting, phone action tags, URLs, and code blocks for natural spoken output."""
     if not text:
         return ""
-    s = re.sub(r"```[\s\S]*?```", " ", text)
+    s = _PHONE_ACTION_RE.sub(" ", text)
+    s = re.sub(r"```[\s\S]*?```", " ", s)
     s = re.sub(r"`([^`]+)`", r"\1", s)
     s = re.sub(r"https?://\S+", " ", s)
     s = re.sub(r"[*_~#>|•]+", " ", s)
@@ -349,6 +394,7 @@ def build_voice_prompt(user_text: str, session: Optional[CallSession]) -> str:
         "No Markdown, no bullet lists, no emojis.",
         "Reply in the exact same language the user speaks (French or English).",
         "If the user asks you to run a tool, spawn a subagent, schedule a task, or send a file on Telegram, do it and confirm in 1 short sentence.",
+        PHONE_CONTROL_PROMPT,
     ]
     if history:
         parts.append("\n[RECENT CALL CONTEXT]\n" + history)

@@ -154,6 +154,8 @@ jobs:
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
               <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
               <queries>
                   <intent>
                       <action android:name="android.intent.action.TTS_SERVICE" />
@@ -182,6 +184,18 @@ jobs:
               android:name=".WakeWordForegroundService"
               android:exported="false"
               android:foregroundServiceType="microphone" />
+          <service
+              android:name=".KyroAccessibilityService"
+              android:label="Atlas / KYRO Contrôle Téléphone"
+              android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.accessibilityservice.AccessibilityService" />
+              </intent-filter>
+              <meta-data
+                  android:name="android.accessibilityservice.AccessibilityService"
+                  android:resource="@xml/kyro_accessibility_config" />
+          </service>
           <receiver
               android:name=".WakeWordBootReceiver"
               android:exported="true">
