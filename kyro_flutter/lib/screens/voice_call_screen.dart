@@ -30,6 +30,8 @@ class VoiceCallScreen extends StatefulWidget {
 }
 
 class _VoiceCallScreenState extends State<VoiceCallScreen> {
+  static const _voiceSvcChannel = MethodChannel('com.kyro.kyro_mobile/voice_service');
+
   final _speech = SpeechToText();
   final _tts = FlutterTts();
   final _player = AudioPlayer();
@@ -70,11 +72,39 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     super.initState();
     _selectedVoice = widget.api.config.voiceId;
     _voiceMode = widget.api.config.voiceMode;
+    _startBgVoiceService();
+    _configureBgAudio();
     _player.onPlayerComplete.listen((_) {
       _playingChunk = false;
       _playNextQueuedChunk();
     });
     _boot();
+  }
+
+  Future<void> _startBgVoiceService() async {
+    try {
+      await _voiceSvcChannel.invokeMethod('start', {'agent_name': _agentName});
+    } catch (_) {}
+  }
+
+  Future<void> _stopBgVoiceService() async {
+    try {
+      await _voiceSvcChannel.invokeMethod('stop');
+    } catch (_) {}
+  }
+
+  Future<void> _configureBgAudio() async {
+    try {
+      await _player.setAudioContext(AudioContext(
+        android: const AudioContextAndroid(
+          isSpeakerphoneOn: true,
+          stayAwake: true,
+          contentType: AndroidContentType.speech,
+          usageType: AndroidUsageType.voiceCommunication,
+          audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+        ),
+      ));
+    } catch (_) {}
   }
 
   Future<void> _connectWs() async {
@@ -593,6 +623,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     try {
       await _speech.stop();
       await _stopAllAudio();
+      await _stopBgVoiceService();
       await _wsSub?.cancel();
       await _ws?.close();
     } catch (_) {}
@@ -619,6 +650,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _closed = true;
     try {
       _speech.stop();
+      _stopBgVoiceService();
       _wsSub?.cancel();
       _ws?.close();
       _player.dispose();

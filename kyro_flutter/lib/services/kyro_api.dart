@@ -231,10 +231,19 @@ class KyroConfig {
       await p.setString('kyro_theme_mode', themeMode);
     } catch (_) {}
 
-    // Safe non-fatal sync to optional home screen widgets
+    // Safe non-fatal sync to Android home screen widgets
     try {
+      await HomeWidget.saveWidgetData('agent_name', agentName.trim().isEmpty ? 'Atlas' : agentName.trim());
       await HomeWidget.saveWidgetData('theme_mode', themeMode);
       await HomeWidget.saveWidgetData('mascot_color', mascotColorValue);
+      for (final name in [
+        'AtlasCompactWidgetProvider',
+        'AtlasBarWidgetProvider',
+        'AtlasActionsWidgetProvider',
+        'AtlasStatusWidgetProvider',
+      ]) {
+        await HomeWidget.updateWidget(androidName: name);
+      }
     } catch (_) {}
   }
 
@@ -291,9 +300,24 @@ class KyroApi {
       final data = _decode(res);
       if (data['ok'] == true) {
         try {
-          await HomeWidget.saveWidgetData('status', 'Online');
-          await HomeWidget.saveWidgetData('cpu', '${(data['cpu_percent'] ?? 0).round()}%');
-          await HomeWidget.saveWidgetData('ram', '${(data['ram_used_percent'] ?? 0).round()}%');
+          final cpuPct = (data['cpu_percent'] is num) ? (data['cpu_percent'] as num).round() : 0;
+          final ramPct = (data['ram_used_percent'] is num) ? (data['ram_used_percent'] as num).round() : 0;
+          final tasksLen = (data['tasks'] is List) ? (data['tasks'] as List).length : 0;
+          final host = (data['hostname'] ?? 'atlas').toString();
+          await HomeWidget.saveWidgetData('agent_name', config.agentName);
+          await HomeWidget.saveWidgetData('server_status', 'En ligne');
+          await HomeWidget.saveWidgetData('server_sub', '$host · CPU $cpuPct% · RAM $ramPct%');
+          await HomeWidget.saveWidgetData('cpu', 'CPU $cpuPct%');
+          await HomeWidget.saveWidgetData('ram', 'RAM $ramPct%');
+          await HomeWidget.saveWidgetData('tasks_count', '$tasksLen tâches');
+          for (final w in [
+            'AtlasCompactWidgetProvider',
+            'AtlasBarWidgetProvider',
+            'AtlasActionsWidgetProvider',
+            'AtlasStatusWidgetProvider',
+          ]) {
+            await HomeWidget.updateWidget(androidName: w);
+          }
         } catch (_) {}
       }
       return data;

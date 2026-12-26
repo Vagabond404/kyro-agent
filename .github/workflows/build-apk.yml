@@ -131,6 +131,11 @@ jobs:
               perms = """    <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.RECORD_AUDIO"/>
               <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
               <queries>
@@ -152,15 +157,65 @@ jobs:
                   <action android:name="android.intent.action.VOICE_COMMAND" />
                   <category android:name="android.intent.category.DEFAULT" />
               </intent-filter>
-          </activity>"""
+          </activity>
+          <service
+              android:name=".VoiceCallForegroundService"
+              android:exported="false"
+              android:foregroundServiceType="microphone|mediaPlayback" />
+          <receiver
+              android:name=".AtlasCompactWidgetProvider"
+              android:label="Atlas Compact (2x2)"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+              </intent-filter>
+              <meta-data
+                  android:name="android.appwidget.provider"
+                  android:resource="@xml/kyro_widget_info_compact" />
+          </receiver>
+          <receiver
+              android:name=".AtlasBarWidgetProvider"
+              android:label="Atlas Barre Vocale (4x1)"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+              </intent-filter>
+              <meta-data
+                  android:name="android.appwidget.provider"
+                  android:resource="@xml/kyro_widget_info_bar" />
+          </receiver>
+          <receiver
+              android:name=".AtlasActionsWidgetProvider"
+              android:label="Atlas Actions Rapides (4x2)"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+              </intent-filter>
+              <meta-data
+                  android:name="android.appwidget.provider"
+                  android:resource="@xml/kyro_widget_info_actions" />
+          </receiver>
+          <receiver
+              android:name=".AtlasStatusWidgetProvider"
+              android:label="Atlas Serveur Live (4x2)"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+              </intent-filter>
+              <meta-data
+                  android:name="android.appwidget.provider"
+                  android:resource="@xml/kyro_widget_info_status" />
+          </receiver>"""
               if "android.intent.action.ASSIST" not in mt and "</activity>" in mt:
                   mt = mt.replace("</activity>", assist_filter, 1)
               mp.write_text(mt)
           '
-          # Replace default Flutter launcher icons with KYRO Losange Mascot icons
+          # Replace default Flutter launcher icons with KYRO Losange Mascot icons & copy native Kotlin service/widgets
           rm -rf android/app/src/main/res/mipmap-*
           cp -r android_icons/res/* android/app/src/main/res/
           cp -r android_widgets/res/* android/app/src/main/res/
+          mkdir -p android/app/src/main/kotlin/com/kyro/kyro_mobile
+          cp android_native/*.kt android/app/src/main/kotlin/com/kyro/kyro_mobile/
           flutter pub get
           flutter build apk --release --target-platform android-arm64,android-arm
           cp build/app/outputs/flutter-apk/app-release.apk ../KYRO_Android.apk
