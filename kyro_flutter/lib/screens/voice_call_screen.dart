@@ -136,7 +136,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       await _speech.listen(
         localeId: widget.api.config.language,
         listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 2),
+        pauseFor: const Duration(milliseconds: 1200),
         onResult: (res) {
           if (_closed || !mounted) return;
           setState(() => _liveTranscript = res.recognizedWords);

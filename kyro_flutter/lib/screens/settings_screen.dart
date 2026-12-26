@@ -35,6 +35,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _model;
   late String _lang;
   late String _voiceId;
+  late String _voiceRate;
   late bool _tts;
   late bool _forwardTg;
   late int _mascotColor;
@@ -51,6 +52,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _model = widget.config.model;
     _lang = widget.config.language;
     _voiceId = widget.config.voiceId;
+    _voiceRate = widget.config.voiceRate;
     _tts = widget.config.ttsEnabled;
     _forwardTg = widget.config.forwardTelegram;
     _mascotColor = widget.config.mascotColorValue;
@@ -70,6 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         model: _model,
         language: _lang,
         voiceId: _voiceId,
+        voiceRate: _voiceRate,
         ttsEnabled: _tts,
         forwardTelegram: _forwardTg,
         mascotColorValue: _mascotColor,
@@ -256,6 +259,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const Divider(height: 1),
+              ListTile(
+                title: Text('Vitesse vocale (${_voiceRate})', style: const TextStyle(fontSize: 14)),
+                subtitle: Slider(
+                  min: -15,
+                  max: 35,
+                  divisions: 10,
+                  value: (double.tryParse(_voiceRate.replaceAll('%', '').replaceAll('+', '')) ?? 10).clamp(-15, 35),
+                  onChanged: (val) {
+                    final iv = val.round();
+                    setState(() => _voiceRate = iv >= 0 ? '+$iv%' : '$iv%');
+                  },
+                  onChangeEnd: (_) => _save(),
+                ),
+              ),
+              const Divider(height: 1),
               SwitchListTile(
                 title: const Text('Lire les réponses à voix haute', style: TextStyle(fontSize: 14)),
                 value: _tts,
@@ -263,6 +281,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() => _tts = v);
                   _save();
                 },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: Text('Vitesse vocale (${_voiceRate})', style: const TextStyle(fontSize: 14)),
+                subtitle: Slider(
+                  min: -15,
+                  max: 35,
+                  divisions: 10,
+                  value: (double.tryParse(_voiceRate.replaceAll('%', '').replaceAll('+', '')) ?? 10).clamp(-15, 35),
+                  onChanged: (val) {
+                    final iv = val.round();
+                    setState(() => _voiceRate = iv >= 0 ? '+$iv%' : '$iv%');
+                  },
+                  onChangeEnd: (_) => _save(),
+                ),
               ),
               const Divider(height: 1),
               SwitchListTile(

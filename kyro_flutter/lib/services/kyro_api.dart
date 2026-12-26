@@ -132,6 +132,7 @@ class KyroConfig {
   final String model;
   final String language; // "fr_FR" | "en_US"
   final String voiceId;
+  final String voiceRate; // e.g. "+10%"
   final bool ttsEnabled;
   final bool forwardTelegram;
   final int mascotColorValue;
@@ -143,6 +144,7 @@ class KyroConfig {
     this.model = 'gemini-helium-high',
     this.language = 'fr_FR',
     this.voiceId = 'fr-FR-RemyMultilingualNeural',
+    this.voiceRate = '+10%',
     this.ttsEnabled = false,
     this.forwardTelegram = false,
     this.mascotColorValue = 0xFF2563EB,
@@ -163,6 +165,7 @@ class KyroConfig {
     String? model,
     String? language,
     String? voiceId,
+    String? voiceRate,
     bool? ttsEnabled,
     bool? forwardTelegram,
     int? mascotColorValue,
@@ -174,6 +177,7 @@ class KyroConfig {
         model: model ?? this.model,
         language: language ?? this.language,
         voiceId: voiceId ?? this.voiceId,
+        voiceRate: voiceRate ?? this.voiceRate,
         ttsEnabled: ttsEnabled ?? this.ttsEnabled,
         forwardTelegram: forwardTelegram ?? this.forwardTelegram,
         mascotColorValue: mascotColorValue ?? this.mascotColorValue,
@@ -189,6 +193,7 @@ class KyroConfig {
         model: p.getString('kyro_model') ?? 'gemini-helium-high',
         language: p.getString('kyro_lang') ?? 'fr_FR',
         voiceId: p.getString('kyro_voice_id') ?? 'fr-FR-RemyMultilingualNeural',
+        voiceRate: p.getString('kyro_voice_rate') ?? '+10%',
         ttsEnabled: p.getBool('kyro_tts') ?? false,
         forwardTelegram: p.getBool('kyro_forward_tg') ?? false,
         mascotColorValue: p.getInt('kyro_mascot_color') ?? 0xFF2563EB,
@@ -207,6 +212,7 @@ class KyroConfig {
       await p.setString('kyro_model', model);
       await p.setString('kyro_lang', language);
       await p.setString('kyro_voice_id', voiceId);
+      await p.setString('kyro_voice_rate', voiceRate);
       await p.setBool('kyro_tts', ttsEnabled);
       await p.setBool('kyro_forward_tg', forwardTelegram);
       await p.setInt('kyro_mascot_color', mascotColorValue);
@@ -449,6 +455,7 @@ class KyroApi {
               'text': text,
               'model': model,
               'voice': config.voiceId,
+              'rate': config.voiceRate,
               'language': config.language,
               'return_audio': true,
               'source': 'android_mobile',
@@ -499,7 +506,7 @@ class KyroApi {
           .post(
             _uri('/api/voice/preview'),
             headers: _headers,
-            body: jsonEncode({'voice': voiceId, 'text': text}),
+            body: jsonEncode({'voice': voiceId, 'rate': config.voiceRate, 'text': text}),
           )
           .timeout(const Duration(seconds: 15));
       final data = _decode(res);

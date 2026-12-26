@@ -234,7 +234,11 @@ def mobile_chat(body: MobileChatPayload):
         user_msg = prompt if prompt else "Analyze these attached file(s) and summarize or respond clearly."
         full_prompt = "\n".join(lines) + "\n\nUser message:\n" + user_msg
     else:
-        full_prompt = prompt
+        full_prompt = (
+            "[KYRO MOBILE CONTEXT] You can spawn subagents, schedule background research tasks "
+            "(tasks.py / self_call.py), and send files or messages directly to Telegram (tg_send.py --file) when needed.\n\n"
+            + prompt
+        )
 
     bin_path = find_agy_binary()
     if not bin_path:

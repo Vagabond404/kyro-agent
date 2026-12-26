@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -850,14 +851,43 @@ class _MessageTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SelectableText(
-                  message.text,
-                  style: TextStyle(
-                    color: message.isError ? KyroTokens.amber : cs.onSurface,
-                    fontSize: 14.5,
-                    height: 1.5,
+                if (message.isError)
+                  SelectableText(
+                    message.text,
+                    style: const TextStyle(color: KyroTokens.amber, fontSize: 14.5, height: 1.5),
+                  )
+                else
+                  MarkdownBody(
+                    data: message.text,
+                    selectable: true,
+                    softLineBreak: true,
+                    styleSheet: MarkdownStyleSheet(
+                      p: TextStyle(color: cs.onSurface, fontSize: 14.5, height: 1.5),
+                      h1: TextStyle(color: cs.onSurface, fontSize: 19, fontWeight: FontWeight.w700, height: 1.35),
+                      h2: TextStyle(color: cs.onSurface, fontSize: 16.5, fontWeight: FontWeight.w700, height: 1.35),
+                      h3: TextStyle(color: cs.onSurface, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
+                      strong: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w700),
+                      em: TextStyle(color: cs.onSurface, fontStyle: FontStyle.italic),
+                      listBullet: TextStyle(color: primary, fontSize: 14.5, fontWeight: FontWeight.w700),
+                      code: TextStyle(
+                        color: primary,
+                        backgroundColor: cs.surfaceContainerHighest,
+                        fontFamily: 'monospace',
+                        fontSize: 12.8,
+                      ),
+                      codeblockDecoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Theme.of(context).dividerColor),
+                      ),
+                      codeblockPadding: const EdgeInsets.all(12),
+                      blockquoteDecoration: BoxDecoration(
+                        border: Border(left: BorderSide(color: primary, width: 3)),
+                      ),
+                      blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
+                      a: TextStyle(color: primary, decoration: TextDecoration.underline),
+                    ),
                   ),
-                ),
                 const SizedBox(height: 4),
                 Row(
                   children: [
