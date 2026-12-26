@@ -63,3 +63,6 @@ dist/
 *.spec
 remote_pcs.json
 .kyro_server.json
+
+kyro_desktop/bin/
+kyro_desktop/obj/
